@@ -549,7 +549,7 @@ export function App() {
     setScreen(tab);
   };
 
-  const hideBottomNav = screen === "camera" || screen === "driver";
+  const hideBottomNav = screen === "camera" || screen === "driver" || screen === "go";
 
   const titles: Record<Screen, string> = {
     ask: t(prefs.lang, "appName"),

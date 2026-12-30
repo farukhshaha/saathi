@@ -267,7 +267,7 @@ export function findAndRankRoutes(input: FindRoutesInput): JourneyOption[] {
       originStopId: origin.id,
       destinationStopId: dest.id,
       durationMin,
-      fareInr: route.fareInr,
+      fareInr: null, // Honest rule: city bus exact stage fare not known from open feed
       walkMeters,
       transfers: 0,
       waitMin,
@@ -447,13 +447,13 @@ export function findAndRankRoutes(input: FindRoutesInput): JourneyOption[] {
     }
   }
 
-  // 3. Direct Auto-rickshaw option (door-to-door comfort fallback, especially good for knee pain / missed bus)
+  // 3. Direct Auto-rickshaw option — ALWAYS ₹10 per km as configured
   const knownAuto = lookupAutoFare(origin.id, dest.id);
   const distM = stopDistanceMeters(origin, dest);
   const roadKm = knownAuto?.distanceKm ?? Math.max(0.8, Number(((distM * 1.28) / 1000).toFixed(1)));
-  const autoFare = knownAuto?.fareInr ?? Math.round(25 + Math.max(0, roadKm - 1.5) * 18); // Estimated meter heuristic
+  const autoFare = Math.max(10, Math.round(roadKm * 10)); // ₹10/km rule
   const autoDuration = knownAuto?.durationMin ?? Math.max(6, Math.round(roadKm * 3.8));
-  const autoSource = knownAuto?.source ?? "Distance estimate — confirm meter fare with driver";
+  const autoSource = `Calculated at ₹10/km (~${roadKm} km) — confirm meter with driver`;
   const autoWalk = 40;
   const autoBarriers: BarrierReport[] = [];
   const autoPenalty = computePenalty(

@@ -159,7 +159,7 @@ export function buildIntercityJourneyOptions(args: {
   const roadKm =
     distToHubM !== null ? Math.max(1, Number(((distToHubM * 1.3) / 1000).toFixed(1))) : null;
   const estLocalAutoFare =
-    roadKm !== null ? Math.round(25 + Math.max(0, roadKm - 1.5) * 18) : null;
+    roadKm !== null ? Math.max(10, Math.round(roadKm * 10)) : null; // ₹10/km rule
   const estLocalAutoMin = roadKm !== null ? Math.max(8, Math.round(roadKm * 3.8)) : null;
 
   const hubMapsUrl =

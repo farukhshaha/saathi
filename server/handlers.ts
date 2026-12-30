@@ -271,6 +271,20 @@ function fallbackUnderstand(text: string | undefined, originStopId: string, prof
 // Reverse-geocode cache (rounded ~110m grid key) so repeated checks are instant
 const geocodeCache = new Map<string, string>();
 
+// Verified campus/landmark proximity lookup so exact names like "MIT Aurangabad" resolve reliably
+const KNOWN_PLACES: Array<{ name: string; lat: number; lng: number; radiusM: number }> = [
+  { name: "MIT Aurangabad (Beed Bypass Campus)", lat: 19.8490, lng: 75.3248, radiusM: 550 },
+  { name: "Ghati Hospital (GMCH)", lat: 19.8905, lng: 75.3190, radiusM: 450 },
+  { name: "Central Bus Stand (CBS)", lat: 19.8809, lng: 75.3168, radiusM: 350 },
+  { name: "Chhatrapati Sambhajinagar Railway Station (AWB)", lat: 19.8596, lng: 75.3113, radiusM: 400 },
+  { name: "Kranti Chowk", lat: 19.8732, lng: 75.3287, radiusM: 300 },
+  { name: "CIDCO Bus Stand (N-1)", lat: 19.8754, lng: 75.3671, radiusM: 350 },
+  { name: "Prozone Mall", lat: 19.8767, lng: 75.3722, radiusM: 400 },
+  { name: "MGM Hospital / University", lat: 19.8778, lng: 75.3519, radiusM: 450 },
+  { name: "Bibi Ka Maqbara", lat: 19.9013, lng: 75.3202, radiusM: 450 },
+  { name: "Baba Petrol Pump", lat: 19.8741, lng: 75.3158, radiusM: 250 },
+];
+
 export async function handleLocate(body: {
   lat?: number;
   lng?: number;
@@ -282,14 +296,32 @@ export async function handleLocate(body: {
     return { ok: false, error: "Valid lat and lng required" };
   }
 
-  const key = `${lat.toFixed(3)},${lng.toFixed(3)}`;
+  const key = `${lat.toFixed(4)},${lng.toFixed(4)}`;
   let placeLabel = geocodeCache.get(key) ?? "";
+
+  // Check exact known campus/landmark proximity first (fast & never vague!)
+  if (!placeLabel) {
+    const toRad = (d: number) => (d * Math.PI) / 180;
+    for (const kp of KNOWN_PLACES) {
+      const dLat = toRad(kp.lat - lat);
+      const dLng = toRad(kp.lng - lng);
+      const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(lat)) * Math.cos(toRad(kp.lat)) * Math.sin(dLng / 2) ** 2;
+      const distM = 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      if (distM <= kp.radiusM) {
+        placeLabel = kp.name;
+        geocodeCache.set(key, placeLabel);
+        break;
+      }
+    }
+  }
 
   if (!placeLabel) {
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 4000);
-      const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1`;
+      const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=18&namedetails=1&addressdetails=1`;
       const res = await fetch(url, {
         signal: controller.signal,
         headers: {
@@ -301,17 +333,20 @@ export async function handleLocate(body: {
       if (res.ok) {
         const data = (await res.json()) as {
           name?: string;
+          namedetails?: Record<string, string>;
           display_name?: string;
           address?: Record<string, string>;
         };
         const a = data.address ?? {};
         const primary =
+          data.namedetails?.name ||
           data.name ||
-          a.amenity ||
           a.university ||
           a.college ||
           a.hospital ||
+          a.amenity ||
           a.building ||
+          a.office ||
           a.road ||
           a.quarter ||
           a.neighbourhood ||
