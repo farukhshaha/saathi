@@ -514,5 +514,70 @@ export function findAndRankRoutes(input: FindRoutesInput): JourneyOption[] {
     out.push({ ...bestFastest, label: "fastest" });
   }
 
-  return out;
+  // Attach clear human-readable Cheapest / Fastest / Overall Best reasons to every card
+  const minFare = Math.min(...out.map((o) => o.fareInr ?? 9999));
+  const minTime = Math.min(...out.map((o) => o.durationMin ?? 9999));
+  const minWalk = Math.min(...out.map((o) => o.walkMeters));
+  const bestComfort = Math.max(...out.map((o) => o.comfortScore));
+
+  return out.map((o) => {
+    const tagsEn: string[] = [];
+    const tagsMr: string[] = [];
+    const tagsHi: string[] = [];
+    const isBest = o.comfortScore === bestComfort;
+    const isCheapest = o.fareInr !== null && o.fareInr === minFare;
+    const isFastest = o.durationMin !== null && o.durationMin === minTime;
+    const isLeastWalk = o.walkMeters === minWalk;
+
+    if (isBest) {
+      tagsEn.push(`Overall best (${o.comfortScore}/100)`);
+      tagsMr.push(`एकूण सर्वोत्तम (${o.comfortScore}/100)`);
+      tagsHi.push(`कुल मिलाकर सबसे अच्छा (${o.comfortScore}/100)`);
+    }
+    if (isCheapest) {
+      tagsEn.push(`Cheapest (₹${o.fareInr})`);
+      tagsMr.push(`सर्वात स्वस्त (₹${o.fareInr})`);
+      tagsHi.push(`सबसे सस्ता (₹${o.fareInr})`);
+    }
+    if (isFastest) {
+      tagsEn.push(`Fastest (${o.durationMin} min)`);
+      tagsMr.push(`सर्वात जलद (${o.durationMin} मि.)`);
+      tagsHi.push(`सबसे तेज़ (${o.durationMin} मि.)`);
+    }
+    if (isLeastWalk && !isBest) {
+      tagsEn.push(`Least walking (${o.walkMeters} m)`);
+      tagsMr.push(`कमी चालणे (${o.walkMeters} मी.)`);
+      tagsHi.push(`कम पैदल (${o.walkMeters} मी.)`);
+    }
+
+    const diffFare = o.fareInr !== null && minFare < 9999 ? o.fareInr - minFare : 0;
+    const diffTime = o.durationMin !== null && minTime < 9999 ? o.durationMin - minTime : 0;
+    const tradeEn =
+      diffFare > 0
+        ? ` Costs ₹${diffFare} more than cheapest option.`
+        : diffTime > 0
+          ? ` Takes ${diffTime} min longer than fastest option.`
+          : "";
+    const tradeMr =
+      diffFare > 0
+        ? ` सर्वात स्वस्त पर्यायापेक्षा ₹${diffFare} जास्त.`
+        : diffTime > 0
+          ? ` सर्वात जलद पर्यायापेक्षा ${diffTime} मि. जास्त.`
+          : "";
+    const tradeHi =
+      diffFare > 0
+        ? ` सबसे सस्ते विकल्प से ₹${diffFare} ज़्यादा।`
+        : diffTime > 0
+          ? ` सबसे तेज़ विकल्प से ${diffTime} मि. ज़्यादा।`
+          : "";
+
+    return {
+      ...o,
+      why: {
+        mr: `${tagsMr.join(" · ")}. ${o.why.mr}${tradeMr}`,
+        hi: `${tagsHi.join(" · ")}. ${o.why.hi}${tradeHi}`,
+        en: `${tagsEn.join(" · ")}. ${o.why.en}${tradeEn}`,
+      },
+    };
+  });
 }

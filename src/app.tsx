@@ -518,6 +518,8 @@ export function App() {
             initialMode={cameraMode}
             expectedRouteNumber={activeOption?.routeNumber ?? "SC-2"}
             destinationName={destLabel}
+            originStopId={activeOption?.originStopId}
+            destinationStopId={activeOption?.destinationStopId}
             lang={prefs.lang}
             voiceEnabled={prefs.voiceEnabled}
             preferredVoice={prefs.preferredVoice}

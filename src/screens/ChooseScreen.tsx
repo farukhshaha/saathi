@@ -47,6 +47,34 @@ export function ChooseScreen({
         </div>
       )}
 
+      {/* Clear head-to-head summary: Overall Best vs Cheapest vs Fastest */}
+      {options.length > 0 && (() => {
+        const best = [...options].sort((a, b) => b.comfortScore - a.comfortScore)[0]!;
+        const cheap = [...options].sort((a, b) => (a.fareInr ?? 9999) - (b.fareInr ?? 9999))[0]!;
+        const fast = [...options].sort((a, b) => (a.durationMin ?? 9999) - (b.durationMin ?? 9999))[0]!;
+        return (
+          <section class="card" style={{ padding: "12px 14px", background: "var(--surface-muted)" }}>
+            <p class="section-label" style={{ marginBottom: "8px" }}>
+              {lang === "mr" ? "तुमच्यासाठी तुलना" : lang === "hi" ? "आपके लिए तुलना" : "Quick comparison"}
+            </p>
+            <div style={{ display: "flex", flexDirection: "column", gap: "6px", fontSize: "0.9rem" }}>
+              <div>
+                <strong>{lang === "mr" ? "एकूण सर्वोत्तम" : lang === "hi" ? "कुल सर्वश्रेष्ठ" : "Overall best"}:</strong>{" "}
+                {best.modeSummary} ({best.comfortScore}/100)
+              </div>
+              <div>
+                <strong>{lang === "mr" ? "सर्वात स्वस्त" : lang === "hi" ? "सबसे सस्ता" : "Cheapest"}:</strong>{" "}
+                {cheap.modeSummary} ({cheap.fareInr !== null ? `₹${cheap.fareInr}` : t(lang, "notKnown")})
+              </div>
+              <div>
+                <strong>{lang === "mr" ? "सर्वात जलद" : lang === "hi" ? "सबसे तेज़" : "Fastest"}:</strong>{" "}
+                {fast.modeSummary} ({fast.durationMin !== null ? `${fast.durationMin} ${t(lang, "minUnit")}` : t(lang, "notKnown")})
+              </div>
+            </div>
+          </section>
+        );
+      })()}
+
       {options.map((opt, idx) => {
         const isRec = idx === 0;
         return (
@@ -56,9 +84,19 @@ export function ChooseScreen({
                 <span class={`badge ${isRec ? "badge-verified" : "badge-reported"}`}>
                   {t(lang, labelKey[opt.label])}
                 </span>
-                {isRec && (
-                  <span style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--accent)" }}>
-                    {t(lang, "recommended")}
+                {opt.comfortScore === Math.max(...options.map((x) => x.comfortScore)) && (
+                  <span class="badge badge-verified">
+                    {lang === "mr" ? "एकूण सर्वोत्तम" : lang === "hi" ? "सर्वश्रेष्ठ" : "Overall Best"}
+                  </span>
+                )}
+                {opt.fareInr !== null && opt.fareInr === Math.min(...options.map((x) => x.fareInr ?? 9999)) && (
+                  <span class="badge badge-reported">
+                    {lang === "mr" ? "सर्वात स्वस्त" : lang === "hi" ? "सबसे सस्ता" : "Cheapest"}
+                  </span>
+                )}
+                {opt.durationMin !== null && opt.durationMin === Math.min(...options.map((x) => x.durationMin ?? 9999)) && (
+                  <span class="badge badge-estimated">
+                    {lang === "mr" ? "सर्वात जलद" : lang === "hi" ? "सबसे तेज़" : "Fastest"}
                   </span>
                 )}
               </div>
