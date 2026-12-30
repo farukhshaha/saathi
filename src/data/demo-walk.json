@@ -1,0 +1,35 @@
+[
+  {
+    "id": "wp-1",
+    "label": { "mr": "सुरुवात थांबा", "hi": "शुरुआती स्टॉप", "en": "CBS Exit Gate" },
+    "instruction": {
+      "mr": "मुख्य गेटवरून सरळ चालत जा.",
+      "hi": "मुख्य गेट से सीधे आगे चलें।",
+      "en": "Walk straight out from the main gate."
+    },
+    "lat": 19.8809,
+    "lng": 75.3168
+  },
+  {
+    "id": "wp-2",
+    "label": { "mr": "समोरचा चौक", "hi": "आगे का चौक", "en": "Junction Corner" },
+    "instruction": {
+      "mr": "समोरच्या वळणावर डावीकडे वळा. रस्ता ओलांडण्यापूर्वी वाहतूक तपासा.",
+      "hi": "आगे मोड़ पर बाएँ मुड़ें। सड़क पार करने से पहले ट्रैफ़िक देखें।",
+      "en": "Turn left at the corner. Check traffic before crossing."
+    },
+    "lat": 19.8845,
+    "lng": 75.3176
+  },
+  {
+    "id": "wp-3",
+    "label": { "mr": "घाटी रुग्णालय प्रवेशद्वार", "hi": "घाटी अस्पताल गेट", "en": "Ghati Hospital Gate" },
+    "instruction": {
+      "mr": "आपण घाटी रुग्णालयाच्या मुख्य गेटजवळ पोहोचलात.",
+      "hi": "आप घाटी अस्पताल के मुख्य गेट के पास पहुँच गए हैं।",
+      "en": "You have reached the Ghati Hospital main entrance."
+    },
+    "lat": 19.8905,
+    "lng": 75.319
+  }
+]

@@ -1,0 +1,95 @@
+[
+  {
+    "id": "dest-ghati",
+    "name": { "mr": "घाटी रुग्णालय (GMCH)", "hi": "घाटी अस्पताल (GMCH)", "en": "Ghati Hospital (GMCH)" },
+    "nearestStopId": "stop-ghati",
+    "shortcut": "hospital",
+    "keywords": ["ghati", "hospital", "gmch", "government hospital", "रुग्णालय", "घाटी", "अस्पताल", "दवाखाना"],
+    "provenance": "verified",
+    "source": "Public landmark mapping",
+    "updatedAt": "2026-12-30"
+  },
+  {
+    "id": "dest-home",
+    "name": { "mr": "सिडको बस स्थानक (घर)", "hi": "सिडको बस स्टैंड (घर)", "en": "CIDCO Bus Stand (Home)" },
+    "nearestStopId": "stop-cidco",
+    "shortcut": "home",
+    "keywords": ["home", "cidco", "ghar", "घर", "सिडको"],
+    "provenance": "estimated",
+    "source": "Demo Home shortcut — edit in More",
+    "updatedAt": "2026-12-30"
+  },
+  {
+    "id": "dest-family",
+    "name": { "mr": "क्रांती चौक (कुटुंब)", "hi": "क्रांति चौक (परिवार)", "en": "Kranti Chowk (Family)" },
+    "nearestStopId": "stop-kranti",
+    "shortcut": "family",
+    "keywords": ["family", "kranti", "कुटुंब", "परिवार", "क्रांती", "क्रांति"],
+    "provenance": "estimated",
+    "source": "Demo Family shortcut — edit in More",
+    "updatedAt": "2026-12-30"
+  },
+  {
+    "id": "dest-railway",
+    "name": { "mr": "रेल्वे स्थानक", "hi": "रेलवे स्टेशन", "en": "Railway Station" },
+    "nearestStopId": "stop-railway",
+    "keywords": ["railway", "train", "station", "रेल्वे", "स्टेशन"],
+    "provenance": "verified",
+    "source": "Public landmark mapping",
+    "updatedAt": "2026-12-30"
+  },
+  {
+    "id": "dest-cbs",
+    "name": { "mr": "मध्यवर्ती बस स्थानक (CBS)", "hi": "केंद्रीय बस स्टैंड (CBS)", "en": "Central Bus Stand (CBS)" },
+    "nearestStopId": "stop-cbs",
+    "keywords": ["cbs", "bus stand", "central bus", "बस स्थानक", "सीबीएस"],
+    "provenance": "verified",
+    "source": "Public landmark mapping",
+    "updatedAt": "2026-12-30"
+  },
+  {
+    "id": "dest-prozone",
+    "name": { "mr": "प्रोझोन मॉल", "hi": "प्रोज़ोन मॉल", "en": "Prozone Mall" },
+    "nearestStopId": "stop-prozone",
+    "keywords": ["prozone", "mall", "प्रोझोन", "मॉल"],
+    "provenance": "verified",
+    "source": "Public landmark mapping",
+    "updatedAt": "2026-12-30"
+  },
+  {
+    "id": "dest-mgm",
+    "name": { "mr": "एमजीएम रुग्णालय", "hi": "एमजीएम अस्पताल", "en": "MGM Hospital / University" },
+    "nearestStopId": "stop-mgm",
+    "keywords": ["mgm", "college", "university", "एमजीएम"],
+    "provenance": "verified",
+    "source": "Public landmark mapping",
+    "updatedAt": "2026-12-30"
+  },
+  {
+    "id": "dest-maqbara",
+    "name": { "mr": "बीबी का मकबरा", "hi": "बीबी का मकबरा", "en": "Bibi Ka Maqbara" },
+    "nearestStopId": "stop-maqbara",
+    "keywords": ["maqbara", "bibi", "taj", "मकबरा"],
+    "provenance": "verified",
+    "source": "Public landmark mapping",
+    "updatedAt": "2026-12-30"
+  },
+  {
+    "id": "dest-shahgunj",
+    "name": { "mr": "शाहगंज बाजार", "hi": "शाहगंज बाज़ार", "en": "Shahgunj Market" },
+    "nearestStopId": "stop-shahgunj",
+    "keywords": ["shahgunj", "market", "शाहगंज", "बाजार"],
+    "provenance": "verified",
+    "source": "Public landmark mapping",
+    "updatedAt": "2026-12-30"
+  },
+  {
+    "id": "dest-paithan",
+    "name": { "mr": "पैठण गेट", "hi": "पैठण गेट", "en": "Paithan Gate" },
+    "nearestStopId": "stop-paithan",
+    "keywords": ["paithan", "gate", "पैठण"],
+    "provenance": "estimated",
+    "source": "Approximate historic gate coordinates",
+    "updatedAt": "2026-12-30"
+  }
+]

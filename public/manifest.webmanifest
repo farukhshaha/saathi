@@ -1,0 +1,22 @@
+{
+  "id": "saathi-sambhajinagar-pwa",
+  "name": "Saathi — साथी",
+  "short_name": "Saathi",
+  "categories": ["navigation", "travel", "utilities"],
+  "description": "Inclusive public transport companion for Chhatrapati Sambhajinagar. One button to ask, one step at a time to arrive.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F0F6FB",
+  "theme_color": "#0B4F7A",
+  "lang": "mr",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "192x192 512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

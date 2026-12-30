@@ -1,0 +1,97 @@
+[
+  {
+    "id": "r-rs-cidco",
+    "number": "SC-1",
+    "operator": "Smart City Bus",
+    "name": {
+      "mr": "रेल्वे स्थानक → सीबीएस → सिडको / प्रोझोन",
+      "hi": "रेलवे स्टेशन → सीबीएस → सिडको / प्रोज़ोन",
+      "en": "Railway Station → CBS → CIDCO / Prozone"
+    },
+    "stopIds": ["stop-railway", "stop-baba", "stop-cbs", "stop-kranti", "stop-mgm", "stop-cidco", "stop-prozone"],
+    "firstBus": "08:00",
+    "lastBus": "20:00",
+    "frequencyMin": 30,
+    "fareInr": 15,
+    "avgTravelMin": 32,
+    "provenance": "estimated",
+    "source": "ASCDCL corridor summary (verify exact bus code & stage fare in Chalo app)",
+    "updatedAt": "2026-12-30"
+  },
+  {
+    "id": "r-rs-ghati",
+    "number": "SC-2",
+    "operator": "Smart City Bus",
+    "name": {
+      "mr": "रेल्वे स्थानक → सीबीएस → घाटी → मकबरा",
+      "hi": "रेलवे स्टेशन → सीबीएस → घाटी → मकबरा",
+      "en": "Railway Station → CBS → Ghati Hospital → Maqbara"
+    },
+    "stopIds": ["stop-railway", "stop-baba", "stop-cbs", "stop-ghati", "stop-maqbara"],
+    "firstBus": "08:00",
+    "lastBus": "20:00",
+    "frequencyMin": 30,
+    "fareInr": 10,
+    "avgTravelMin": 24,
+    "provenance": "estimated",
+    "source": "ASCDCL central corridor summary (verify exact bus code & timing in Chalo app)",
+    "updatedAt": "2026-12-30"
+  },
+  {
+    "id": "r-rs-shahgunj",
+    "number": "SC-3",
+    "operator": "Smart City Bus",
+    "name": {
+      "mr": "रेल्वे स्थानक → क्रांती चौक → पैठण गेट → शाहगंज",
+      "hi": "रेलवे स्टेशन → क्रांति चौक → पैठण गेट → शाहगंज",
+      "en": "Railway Station → Kranti Chowk → Paithan Gate → Shahgunj"
+    },
+    "stopIds": ["stop-railway", "stop-kranti", "stop-paithan", "stop-shahgunj"],
+    "firstBus": "08:30",
+    "lastBus": "19:30",
+    "frequencyMin": 45,
+    "fareInr": 10,
+    "avgTravelMin": 22,
+    "provenance": "estimated",
+    "source": "ASCDCL Shahgunj corridor summary (verify exact bus code & timing in Chalo app)",
+    "updatedAt": "2026-12-30"
+  },
+  {
+    "id": "r-cidco-ghati",
+    "number": "SC-4",
+    "operator": "Smart City Bus",
+    "name": {
+      "mr": "सिडको → एमजीएम → शाहगंज → घाटी रुग्णालय",
+      "hi": "सिडको → एमजीएम → शाहगंज → घाटी अस्पताल",
+      "en": "CIDCO → MGM → Shahgunj → Ghati Hospital"
+    },
+    "stopIds": ["stop-prozone", "stop-cidco", "stop-mgm", "stop-shahgunj", "stop-ghati"],
+    "firstBus": "08:00",
+    "lastBus": "19:30",
+    "frequencyMin": 40,
+    "fareInr": 15,
+    "avgTravelMin": 28,
+    "provenance": "estimated",
+    "source": "Demo corridor matching Smart City east-central coverage (verify on ground)",
+    "updatedAt": "2026-12-30"
+  },
+  {
+    "id": "r-msrtc-cbs",
+    "number": "MSRTC",
+    "operator": "MSRTC",
+    "name": {
+      "mr": "सीबीएस प्रादेशिक बस (अंदाजित शहर थांबा)",
+      "hi": "सीबीएस क्षेत्रीय बस (अनुमानित शहर स्टॉप)",
+      "en": "CBS Regional Shuttle (arrival stop only — verify departure)"
+    },
+    "stopIds": ["stop-cbs", "stop-baba", "stop-railway"],
+    "firstBus": null,
+    "lastBus": null,
+    "frequencyMin": null,
+    "fareInr": null,
+    "avgTravelMin": 20,
+    "provenance": "unknown",
+    "source": "MSRTC public board feed lacks reliable city departure times",
+    "updatedAt": "2026-12-30"
+  }
+]

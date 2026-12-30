@@ -1,0 +1,29 @@
+[
+  {
+    "id": "sample-1",
+    "stopId": "stop-kranti",
+    "kind": "broken_footpath",
+    "note": "Uneven footpath tiles near main junction crossing (sample demo report).",
+    "createdAt": "2026-12-29T09:00:00Z",
+    "isSample": true,
+    "syncStatus": "synced"
+  },
+  {
+    "id": "sample-2",
+    "stopId": "stop-shahgunj",
+    "kind": "ramp_blocked",
+    "note": "Parked vehicle blocking kerb ramp during peak hours (sample demo report).",
+    "createdAt": "2026-12-29T14:30:00Z",
+    "isSample": true,
+    "syncStatus": "synced"
+  },
+  {
+    "id": "sample-3",
+    "stopId": "stop-cbs",
+    "kind": "crowded",
+    "note": "Heavy morning rush near platform bay (sample demo report).",
+    "createdAt": "2026-12-30T03:30:00Z",
+    "isSample": true,
+    "syncStatus": "synced"
+  }
+]
