@@ -831,7 +831,6 @@ export function App() {
             computeLocalRoutes(sharedDest);
             go("choose");
           }}
-          onUpdatePhone={(familyPhone) => updatePrefs({ familyPhone })}
         />
       )}
 

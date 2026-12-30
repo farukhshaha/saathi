@@ -3,6 +3,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { STOPS, STOP_BY_ID } from "../data";
 import { pickLoc } from "../i18n";
+import { formatDistance, formatDuration } from "../lib/format";
 import { fetchStreetRoute, findNearestStop, type StreetRouteResult } from "../lib/routing";
 import type { Lang } from "../types/transit";
 
@@ -183,7 +184,7 @@ export default function LiveStreetMap({
         const nearest = findNearestStop(pt.lat, pt.lng, STOPS);
         if (nearest) {
           setNearestInfo(
-            `Nearest stop: ${pickLoc(nearest.stop.name, lang)} (${nearest.distanceM} m away)`
+            `Nearest stop: ${pickLoc(nearest.stop.name, lang)} (${formatDistance(nearest.distanceM)} away)`
           );
           onSelectOriginStop?.(nearest.stop.id);
         }
@@ -222,10 +223,7 @@ export default function LiveStreetMap({
         </button>
         {routeMeta && (
           <span class="badge badge-reported tabular">
-            {routeMeta.dist >= 1000
-              ? `${(routeMeta.dist / 1000).toFixed(1)} km`
-              : `${routeMeta.dist} m`}{" "}
-            · ~{routeMeta.min} min ({routeMeta.src})
+            {formatDistance(routeMeta.dist)} · {formatDuration(routeMeta.min)}
           </span>
         )}
       </div>

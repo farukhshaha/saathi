@@ -273,7 +273,6 @@ export function buildIntercityJourneyOptions(args: {
       boardingPoint: `${placeLabel} → Auto → ${hub.name.en}`,
       helplineNumber: helpline.num,
       helplineTel: helpline.tel,
-      googleMapsUrl: `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(placeLabel)}&destination=${encodeURIComponent(city.name.en + ", India")}&travelmode=transit`,
       lastBus: null,
       lastBusWarning: false,
       comfortScore: 86,
@@ -281,7 +280,7 @@ export function buildIntercityJourneyOptions(args: {
       why: {
         mr: `एकूण सर्वोत्तम (8.6/10) · स्थानिक ऑटो फक्त ${hub.name.mr} पर्यंत (${estLocalAutoFare ? `~₹${estLocalAutoFare}` : "अंदाजित"}). ${city.name.mr} तिकीट भाडे वेगळे आहे.`,
         hi: `कुल सर्वश्रेष्ठ (8.6/10) · स्थानीय ऑटो सिर्फ़ ${hub.name.hi} तक (${estLocalAutoFare ? `~₹${estLocalAutoFare}` : "अनुमानित"})। ${city.name.hi} टिकट किराया अलग है।`,
-        en: `Overall best (8.6/10) · Local leg: auto to ${hub.name.en} (${estLocalAutoFare ? `est. ₹${estLocalAutoFare}` : "est."}). Total ticket fare to ${city.name.en}${kmText} is separate — check IRCTC/MSRTC/Google Maps.`,
+        en: `Overall best (8.6/10) · Local leg: auto to ${hub.name.en} (${estLocalAutoFare ? `est. ₹${estLocalAutoFare}` : "est."}). Total ticket fare to ${city.name.en}${kmText} is separate — check IRCTC/MSRTC.`,
       },
       provenance: "estimated",
       source: "Door-to-hub guidance (intercity fare & timing not known — check official operator)",
@@ -306,7 +305,6 @@ export function buildIntercityJourneyOptions(args: {
       boardingPoint: nearest ? `${nearest.stop.name.en} (${distToStopM} m away) → ${hub.name.en}` : hub.name.en,
       helplineNumber: helpline.num,
       helplineTel: helpline.tel,
-      googleMapsUrl: hubMapsUrl,
       lastBus: "20:00",
       lastBusWarning: false,
       comfortScore: 68,
@@ -314,7 +312,7 @@ export function buildIntercityJourneyOptions(args: {
       why: {
         mr: `सर्वात स्वस्त स्थानिक टप्पा · फक्त ${hub.name.mr} पर्यंत शहर बस (~₹10–₹20). ${city.name.mr} ला जाण्याचे मुख्य तिकीट वेगळे.`,
         hi: `सबसे सस्ता स्थानीय चरण · सिर्फ़ ${hub.name.hi} तक लोकल बस (~₹10–₹20)। ${city.name.hi} का मुख्य टिकट अलग।`,
-        en: `Cheapest local leg (~₹10–₹20 city bus to ${hub.name.en}). Main intercity ticket fare to ${city.name.en}${kmText} is Not known — check IRCTC/MSRTC/Google Maps.`,
+        en: `Cheapest local leg (~₹10–₹20 city bus to ${hub.name.en}). Main intercity ticket fare to ${city.name.en}${kmText} is Not known — check IRCTC/MSRTC.`,
       },
       provenance: "estimated",
       source: "Local bus-to-hub guidance (intercity fare & timing not known)",

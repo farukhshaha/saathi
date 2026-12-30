@@ -1,4 +1,5 @@
 import { haversineMeters } from "./geo";
+import { formatDistance } from "./format";
 import type { Stop } from "../types/transit";
 
 export interface RouteManeuver {
@@ -29,10 +30,11 @@ function formatManeuver(step: {
   const mod = step.maneuver?.modifier ? ` ${step.maneuver.modifier}` : "";
   const road = step.name ? ` onto ${step.name}` : "";
   const dist = Math.round(step.distance ?? 0);
-  if (type === "depart") return `Start${mod}${road} (${dist} m)`;
+  const dStr = formatDistance(dist);
+  if (type === "depart") return `Start${mod}${road} (${dStr})`;
   if (type === "arrive") return `Arrive at destination`;
-  if (type === "turn") return `Turn${mod}${road} (${dist} m)`;
-  return `Continue${mod}${road} (${dist} m)`;
+  if (type === "turn") return `Turn${mod}${road} (${dStr})`;
+  return `Continue${mod}${road} (${dStr})`;
 }
 
 /**
@@ -60,7 +62,7 @@ export async function fetchStreetRoute(
       {
         lat: to.lat,
         lng: to.lng,
-        instruction: `Head directly toward destination (${Math.round(haversineMeters(from.lat, from.lng, to.lat, to.lng))} m)`,
+        instruction: `Head directly toward destination (${formatDistance(haversineMeters(from.lat, from.lng, to.lat, to.lng))})`,
         distanceM: Math.round(haversineMeters(from.lat, from.lng, to.lat, to.lng)),
         type: "depart",
       },

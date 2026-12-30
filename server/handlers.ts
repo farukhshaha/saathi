@@ -539,8 +539,6 @@ function buildPlaceOsmResult(args: {
   const autoMin = Math.max(4, Math.round(dKm * 3.5));
   const walkMin = Math.max(5, Math.round(dKm * 13));
   const placeName = place.name;
-  const autoMapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${uLat},${uLng}&destination=${place.lat},${place.lng}&travelmode=driving`;
-  const walkMapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${uLat},${uLng}&destination=${place.lat},${place.lng}&travelmode=walking`;
   const options = [
     {
       id: `place-auto-${Date.now()}`,
@@ -559,7 +557,6 @@ function buildPlaceOsmResult(args: {
       boardingPoint: args.detectedPlace || "Outside your gate",
       helplineNumber: "112",
       helplineTel: "112",
-      googleMapsUrl: autoMapsUrl,
       lastBus: null,
       lastBusWarning: false,
       comfortScore: 90,
@@ -624,7 +621,6 @@ function buildPlaceOsmResult(args: {
       waitMin: 0,
       nextBusText: "Leave anytime",
       boardingPoint: args.detectedPlace || "Current location",
-      googleMapsUrl: walkMapsUrl,
       lastBus: null,
       lastBusWarning: false,
       comfortScore: dKm <= 1.2 ? 80 : 45,
@@ -696,7 +692,7 @@ export async function handleUnderstand(body: {
   lang?: Lang;
 }) {
   const originStopId = body.originStopId ?? "stop-cbs";
-  const defaultProfile: RiderProfile = body.profile ?? "senior";
+  const defaultProfile: RiderProfile = body.profile ?? "student";
   const lang: Lang = body.lang ?? "mr";
 
   // Immediately support major intercity destinations like Pune, Mumbai, Nagpur, Nashik, Hyderabad!
@@ -1131,7 +1127,7 @@ export async function handleLiveToken(body: { lang?: Lang; profile?: RiderProfil
     throw new Error("GEMINI_API_KEY not configured on server");
   }
   const lang = body.lang ?? "mr";
-  const profile = body.profile ?? "senior";
+  const profile = body.profile ?? "student";
   const interaction = await (ai.interactions as unknown as {
     create: (arg: Record<string, unknown>) => Promise<{ id: string }>;
     authTokens: { create: (id: string, opts: Record<string, unknown>) => Promise<{ auth_token: string }> };

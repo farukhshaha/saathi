@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "preact/compat";
 import { useState } from "preact/hooks";
 import { pickLoc, t } from "../i18n";
+import { formatDistance, formatDuration } from "../lib/format";
 import type { Destination, JourneyOption, Lang, ToolTraceEntry } from "../types/transit";
 import { ProvenanceChip } from "../components/Chrome";
 import { IconAlert, IconBookmark, IconMap, IconPhone } from "../components/Icons";
@@ -69,7 +70,7 @@ export function ChooseScreen({
               </div>
               <div>
                 <strong>{lang === "mr" ? "सर्वात जलद" : lang === "hi" ? "सबसे तेज़" : "Fastest"}:</strong>{" "}
-                {fast.modeSummary} ({fast.durationMin !== null ? `${fast.durationMin} ${t(lang, "minUnit")}` : t(lang, "notKnown")})
+                {fast.modeSummary} ({fast.durationMin !== null ? formatDuration(fast.durationMin) : t(lang, "notKnown")})
               </div>
             </div>
           </section>
@@ -111,7 +112,7 @@ export function ChooseScreen({
             <div class="route-metrics">
               <div class="metric-box">
                 <span class="metric-val">
-                  {opt.durationMin !== null ? `${opt.durationMin} ${t(lang, "minUnit")}` : t(lang, "notKnown")}
+                  {opt.durationMin !== null ? formatDuration(opt.durationMin) : t(lang, "notKnown")}
                 </span>
                 <span class="metric-lbl">{t(lang, "time")}</span>
               </div>
@@ -123,7 +124,7 @@ export function ChooseScreen({
               </div>
               <div class="metric-box">
                 <span class="metric-val">
-                  {opt.walkMeters} {t(lang, "mUnit")}
+                  {formatDistance(opt.walkMeters)}
                 </span>
                 <span class="metric-lbl">{t(lang, "walk")}</span>
               </div>
@@ -162,17 +163,6 @@ export function ChooseScreen({
                   >
                     <IconPhone size={14} />
                     <span>{opt.helplineNumber}</span>
-                  </a>
-                )}
-                {opt.googleMapsUrl && (
-                  <a
-                    href={opt.googleMapsUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="badge badge-reported"
-                    style={{ textDecoration: "none", padding: "5px 10px" }}
-                  >
-                    Google Maps (Traffic/Tolls) ↗
                   </a>
                 )}
               </div>

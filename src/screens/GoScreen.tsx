@@ -2,6 +2,7 @@ import { lazy, Suspense } from "preact/compat";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { STOP_BY_ID } from "../data";
 import { pickLoc, t } from "../i18n";
+import { formatDistance } from "../lib/format";
 import { haversineMeters } from "../lib/geo";
 import { prefetchSpeech, speak, vibrate } from "../lib/speech";
 import type { JourneyOption, Lang } from "../types/transit";
@@ -137,9 +138,7 @@ export function GoScreen({
                 fontWeight: 800,
               }}
             >
-              {liveDistToStepM >= 1000
-                ? `${(liveDistToStepM / 1000).toFixed(2)} km left`
-                : `${liveDistToStepM} m left`}
+              {formatDistance(liveDistToStepM)} left
             </span>
           )}
         </div>

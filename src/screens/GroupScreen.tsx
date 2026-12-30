@@ -12,32 +12,27 @@ import {
   type GroupMemberClient,
   type GroupRoomClient,
 } from "../lib/api";
+import { formatAgeShort, formatDistance, formatDuration } from "../lib/format";
 import { haversineMeters } from "../lib/geo";
+import type { StreetRouteResult } from "../lib/routing";
 import { pickLoc } from "../i18n";
 import type { Lang } from "../types/transit";
-import { IconFamily, IconPhone } from "../components/Icons";
+import { IconPhone } from "../components/Icons";
 
 const GroupLiveMap = lazy(() => import("../components/GroupLiveMap"));
 
 type EntryMode = "pick" | "create" | "join";
 
-function formatAge(iso: string): string {
-  const sec = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
-  if (sec < 15) return "Live";
-  if (sec < 60) return `${sec}s ago`;
-  const min = Math.round(sec / 60);
-  if (min < 60) return `${min}m ago`;
-  return `${Math.round(min / 60)}h ago`;
-}
-
-function formatDist(meters: number): string {
-  return meters >= 1000 ? `${(meters / 1000).toFixed(2)} km` : `${meters} m`;
-}
-
 function cleanCode(raw: string): string {
   return raw.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
 }
 
+/**
+ * Simple, calm, 100% in-app Group Travel screen:
+ * - Step 1: Create Group or Join Group
+ * - Active: slim header + Shared Destination (editable by anyone) + 1 live map + member chips
+ * - Tapping any member draws turn-by-turn directions RIGHT INSIDE our own map (no Google Maps!)
+ */
 export function GroupScreen({
   lang,
   defaultDestinationName,
@@ -49,7 +44,6 @@ export function GroupScreen({
   initialJoinCode,
   onRequestFreshGps,
   onNavigateDestination,
-  onUpdatePhone,
 }: {
   lang: Lang;
   defaultDestinationName: string;
@@ -61,7 +55,6 @@ export function GroupScreen({
   initialJoinCode?: string | null;
   onRequestFreshGps: () => void;
   onNavigateDestination: (name: string, lat: number | null, lng: number | null) => void;
-  onUpdatePhone: (phone: string) => void;
 }) {
   const [entryMode, setEntryMode] = useState<EntryMode>(initialJoinCode ? "join" : "pick");
   const [room, setRoom] = useState<GroupRoomClient | null>(null);
@@ -87,15 +80,16 @@ export function GroupScreen({
     }
   });
   const [monitorShareGps, setMonitorShareGps] = useState(false);
-  const [tripName, setTripName] = useState("");
   const [joinCode, setJoinCode] = useState(initialJoinCode ? cleanCode(initialJoinCode) : "");
-  const [consent, setConsent] = useState(true);
   const [selectedMember, setSelectedMember] = useState<GroupMemberClient | null>(null);
+  const [memberRoute, setMemberRoute] = useState<StreetRouteResult | null>(null);
+  const [destRoute, setDestRoute] = useState<StreetRouteResult | null>(null);
+  const [showSteps, setShowSteps] = useState(false);
   const [copied, setCopied] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // Shared Destination editor (available to ANY member in the group!)
+  // Shared Destination editor
   const [editingDest, setEditingDest] = useState(false);
   const [destQuery, setDestQuery] = useState("");
   const [destBusy, setDestBusy] = useState(false);
@@ -118,7 +112,6 @@ export function GroupScreen({
     monitorShareRef.current = monitorShareGps;
   }, [userCoords, room?.code, myMemberId, myName, role, monitorShareGps]);
 
-  // If user arrives via ?group=CODE invite link, pre-fill & open Join form
   useEffect(() => {
     if (initialJoinCode) {
       setJoinCode(cleanCode(initialJoinCode));
@@ -126,24 +119,21 @@ export function GroupScreen({
     }
   }, [initialJoinCode]);
 
-  // Trigger fresh high-accuracy GPS as soon as Group screen opens
   useEffect(() => {
     if (!userCoords) onRequestFreshGps();
   }, []);
 
-  // Restore saved group room on mount (only if no explicit invite link)
   useEffect(() => {
     if (initialJoinCode) return;
-    let savedCode = "";
     try {
-      savedCode = localStorage.getItem("saathi-group-code") ?? "";
+      const savedCode = localStorage.getItem("saathi-group-code");
+      if (savedCode) {
+        fetchGroupApi(savedCode).then((r) => {
+          if (r) setRoom(r);
+        });
+      }
     } catch {
-      savedCode = "";
-    }
-    if (savedCode) {
-      fetchGroupApi(savedCode).then((r) => {
-        if (r) setRoom(r);
-      });
+      // ignore
     }
   }, []);
 
@@ -161,7 +151,7 @@ export function GroupScreen({
       const updated = await updateGroupLocationApi({
         code,
         memberId: memberId!,
-        memberName: myNameRef.current.trim() || (roleRef.current === "monitor" ? "Parent / Guardian" : "Traveler"),
+        memberName: myNameRef.current.trim() || (roleRef.current === "monitor" ? "Parent" : "Traveler"),
         role: roleRef.current,
         lat: coords!.lat,
         lng: coords!.lng,
@@ -176,7 +166,6 @@ export function GroupScreen({
     if (fresh) setRoom(fresh);
   };
 
-  // Steady 5-second live polling (never resets on every GPS jitter!)
   useEffect(() => {
     if (!room?.code) return;
     void syncOnce(true);
@@ -184,7 +173,6 @@ export function GroupScreen({
     return () => clearInterval(id);
   }, [room?.code]);
 
-  // Push GPS right away whenever coordinates arrive/change or monitor toggles live share
   useEffect(() => {
     if (!room?.code || !userCoords) return;
     if (role === "monitor" && !monitorShareGps) return;
@@ -198,22 +186,18 @@ export function GroupScreen({
       localStorage.setItem("saathi-group-code", code);
       if (memberId) localStorage.setItem("saathi-group-member-id", memberId);
     } catch {
-      // ignore storage errors
+      // ignore
     }
   };
 
   const handleCreate = async () => {
-    if (!consent) {
-      setErr("Please tick the consent box to start sharing inside this group.");
-      return;
-    }
     setBusy(true);
     setErr(null);
-    const cleanName = myName.trim() || "Organizer";
+    const cleanName = myName.trim() || "Me";
     try {
       const destStop = defaultDestinationStopId ? STOP_BY_ID[defaultDestinationStopId] : undefined;
       const created = await createGroupApi({
-        name: tripName.trim() || `${defaultDestinationName} Trip`,
+        name: `${defaultDestinationName} Group`,
         destinationName: defaultDestinationName,
         destinationLat: destStop?.lat ?? null,
         destinationLng: destStop?.lng ?? null,
@@ -227,7 +211,7 @@ export function GroupScreen({
       if (created.memberId) setMyMemberId(created.memberId);
       persistIdentity(cleanName, role, created.code, created.memberId);
     } catch {
-      setErr("Could not create group right now. Check your internet and retry.");
+      setErr("Could not create group. Check internet.");
     } finally {
       setBusy(false);
     }
@@ -236,16 +220,12 @@ export function GroupScreen({
   const handleJoin = async () => {
     const code = cleanCode(joinCode);
     if (code.length < 4) {
-      setErr("Please enter the 6-character group code.");
-      return;
-    }
-    if (!consent) {
-      setErr("Please tick the consent box before joining.");
+      setErr("Enter the 6-character code.");
       return;
     }
     setBusy(true);
     setErr(null);
-    const cleanName = myName.trim() || (role === "monitor" ? "Parent / Guardian" : "Friend");
+    const cleanName = myName.trim() || (role === "monitor" ? "Parent" : "Friend");
     try {
       const joined = await joinGroupApi({
         code,
@@ -259,7 +239,7 @@ export function GroupScreen({
       if (joined.memberId) setMyMemberId(joined.memberId);
       persistIdentity(cleanName, role, joined.code, joined.memberId);
     } catch {
-      setErr(`Group code "${code}" was not found or expired. Double-check the code or create a new group.`);
+      setErr(`Code "${code}" not found.`);
     } finally {
       setBusy(false);
     }
@@ -275,15 +255,15 @@ export function GroupScreen({
         destinationName: name,
         destinationLat: lat,
         destinationLng: lng,
-        updatedBy: myName.trim() || "Group member",
+        updatedBy: myName.trim() || "Member",
       });
       setRoom(updated);
       setEditingDest(false);
       setDestQuery("");
-      setDestMsg(`Destination updated for everyone: ${name}`);
-      setTimeout(() => setDestMsg(null), 4000);
+      setDestMsg(`Updated for everyone`);
+      setTimeout(() => setDestMsg(null), 2500);
     } catch {
-      setDestMsg("Could not update destination — check internet.");
+      setDestMsg("Update failed.");
     } finally {
       setDestBusy(false);
     }
@@ -303,11 +283,11 @@ export function GroupScreen({
       if (res.ok && res.place) {
         await applySharedDestination(res.place.name, res.place.lat, res.place.lng);
       } else {
-        setDestMsg(`Could not find "${q}". Try a clearer name or tap a quick place below.`);
+        setDestMsg(`Not found: "${q}"`);
         setDestBusy(false);
       }
     } catch {
-      setDestMsg("Search failed — check internet.");
+      setDestMsg("Search failed.");
       setDestBusy(false);
     }
   };
@@ -323,129 +303,136 @@ export function GroupScreen({
     }
     setRoom(null);
     setSelectedMember(null);
+    setMemberRoute(null);
     setEntryMode("pick");
   };
 
   const inviteUrl = room ? `${window.location.origin}/?group=${room.code}` : "";
 
-  const distToDest =
-    room && userCoords && room.destinationLat !== null && room.destinationLng !== null
-      ? Math.round(haversineMeters(userCoords.lat, userCoords.lng, room.destinationLat, room.destinationLng))
-      : null;
-
-  const distToSelected =
-    selectedMember && userCoords && selectedMember.lat !== null && selectedMember.lng !== null
-      ? Math.round(haversineMeters(userCoords.lat, userCoords.lng, selectedMember.lat, selectedMember.lng))
-      : null;
+  const destSummaryText = (() => {
+    if (destRoute) {
+      return `${formatDistance(destRoute.distanceM)} · ${formatDuration(destRoute.durationSec / 60)}`;
+    }
+    if (room && userCoords && room.destinationLat !== null && room.destinationLng !== null) {
+      const d = haversineMeters(userCoords.lat, userCoords.lng, room.destinationLat, room.destinationLng);
+      return `${formatDistance(d)} · ${formatDuration(d / 400)}`;
+    }
+    return null;
+  })();
 
   return (
-    <main class="screen">
-      <h2 class="heading-lg">
-        {lang === "mr"
-          ? "ग्रुप प्रवास व कुटुंब देखरेख"
-          : lang === "hi"
-            ? "ग्रुप यात्रा व परिवार निगरानी"
-            : "Group Travel & Family"}
-      </h2>
-
-      {/* ACTIVE GROUP ROOM — 1 Single Live Map for Everyone */}
+    <main class="screen" style={{ gap: "10px" }}>
+      {/* ACTIVE GROUP — Simple, clean, 100% in-app */}
       {room ? (
         <>
-          {/* Compact Group Header + Share */}
-          <section class="card" style={{ padding: "12px 14px" }}>
-            <div class="row-between">
-              <div>
-                <div class="section-label">Group Code</div>
-                <div style={{ fontSize: "1.45rem", fontWeight: 900, letterSpacing: "0.08em" }} class="tabular">
+          {/* Slim Top Bar: Code · Copy · Share · Leave */}
+          <section class="card" style={{ padding: "10px 12px" }}>
+            <div class="row-between" style={{ gap: "8px" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                <span class="tabular" style={{ fontSize: "1.3rem", fontWeight: 900, letterSpacing: "0.08em" }}>
                   {room.code}
-                </div>
-                <div class="muted" style={{ fontSize: "0.82rem" }}>
-                  {room.name} · {room.travelerCount} traveling
-                  {room.monitoringCount > 0 ? ` · ${room.monitoringCount} monitoring` : ""}
-                </div>
+                </span>
+                {room.monitoringCount > 0 && (
+                  <span
+                    class="badge"
+                    style={{ background: "#f3e8ff", color: "#5b21b6", borderColor: "#7c3aed", fontSize: "0.72rem" }}
+                  >
+                    {room.monitoringCount} monitoring
+                  </span>
+                )}
               </div>
-              <button
-                type="button"
-                class="pill-btn"
-                style={{ minHeight: "44px", padding: "6px 14px" }}
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(inviteUrl);
-                    setCopied(true);
-                    setTimeout(() => setCopied(false), 2000);
-                  } catch {
-                    // ignore
-                  }
-                }}
-              >
-                {copied ? "Copied!" : "Copy Link"}
-              </button>
+              <div style={{ display: "flex", gap: "6px" }}>
+                <button
+                  type="button"
+                  class="pill-btn"
+                  style={{ minHeight: "36px", padding: "2px 10px", fontSize: "0.8rem" }}
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(inviteUrl);
+                      setCopied(true);
+                      setTimeout(() => setCopied(false), 1800);
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                >
+                  {copied ? "Copied" : "Copy"}
+                </button>
+                <a
+                  href={`https://wa.me/?text=${encodeURIComponent(
+                    `Join Saathi Group (${room.code}): ${inviteUrl}`
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="pill-btn"
+                  style={{
+                    minHeight: "36px",
+                    padding: "2px 10px",
+                    fontSize: "0.8rem",
+                    background: "var(--accent)",
+                    color: "#fff",
+                    borderColor: "var(--accent)",
+                    textDecoration: "none",
+                    display: "inline-flex",
+                    alignItems: "center",
+                  }}
+                >
+                  Share
+                </a>
+                <button
+                  type="button"
+                  class="pill-btn"
+                  style={{ minHeight: "36px", padding: "2px 10px", fontSize: "0.8rem", color: "var(--danger)" }}
+                  onClick={handleLeave}
+                >
+                  Leave
+                </button>
+              </div>
             </div>
-            <a
-              href={`https://wa.me/?text=${encodeURIComponent(
-                `Join my Saathi group trip (${room.code}) to ${room.destinationName}: ${inviteUrl}`
-              )}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              class="btn btn-accent btn-block"
-              style={{ marginTop: "10px", minHeight: "46px" }}
-            >
-              Share Invite on WhatsApp ↗
-            </a>
           </section>
 
-          {/* Calm Monitoring Banner */}
-          {room.monitoringCount > 0 && (
-            <div
-              class="status-banner"
-              style={{ background: "#f3e8ff", borderColor: "#7c3aed", color: "#5b21b6" }}
-              role="status"
-            >
-              <IconFamily size={20} />
-              <span>
-                <strong>
-                  {room.monitoringCount === 1
-                    ? "1 member is monitoring"
-                    : `${room.monitoringCount} members monitoring`}
-                </strong>
-                {room.monitorNames.length > 0 ? ` (${room.monitorNames.join(", ")})` : ""}
-              </span>
-            </div>
-          )}
-
-          {/* Shared Destination Card — ANY member can set/change it for EVERYONE */}
-          <section class="card card-highlight" style={{ padding: "12px 14px" }}>
-            <div class="row-between" style={{ gap: "8px", alignItems: "flex-start" }}>
-              <div>
-                <div class="section-label">Shared Destination (Everyone)</div>
-                <strong style={{ fontSize: "1.1rem" }}>{room.destinationName}</strong>
-                <div class="muted" style={{ fontSize: "0.8rem", marginTop: "2px" }}>
-                  {room.destinationUpdatedBy ? `Set by ${room.destinationUpdatedBy}` : "Shared with group"}
-                  {distToDest !== null
-                    ? ` · ${formatDist(distToDest)} (~${Math.max(1, Math.round(distToDest / 75))} min walk · Auto est. ₹${Math.max(
-                        10,
-                        Math.round(((distToDest * 1.25) / 1000) * 10)
-                      )})`
-                    : ""}
+          {/* Compact Shared Destination Card */}
+          <section class="card card-highlight" style={{ padding: "10px 12px" }}>
+            <div class="row-between" style={{ gap: "8px", alignItems: "center" }}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: "0.72rem", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase" }}>
+                  Destination{destSummaryText ? ` · ${destSummaryText}` : ""}
                 </div>
+                <strong style={{ fontSize: "1.05rem", display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {room.destinationName}
+                </strong>
               </div>
-              <button
-                type="button"
-                class="pill-btn"
-                style={{ minHeight: "40px", padding: "4px 12px", whiteSpace: "nowrap" }}
-                onClick={() => setEditingDest((v) => !v)}
-              >
-                {editingDest ? "Close" : "Change"}
-              </button>
+              <div style={{ display: "flex", gap: "6px", flexShrink: 0 }}>
+                <button
+                  type="button"
+                  class="pill-btn"
+                  style={{ minHeight: "38px", padding: "2px 10px", fontSize: "0.8rem" }}
+                  onClick={() => setEditingDest((v) => !v)}
+                >
+                  {editingDest ? "Close" : "Change"}
+                </button>
+                {room.destinationLat !== null && room.destinationLng !== null && (
+                  <button
+                    type="button"
+                    class="btn btn-primary"
+                    style={{ minHeight: "38px", padding: "4px 12px", fontSize: "0.82rem" }}
+                    onClick={() =>
+                      onNavigateDestination(room.destinationName, room.destinationLat, room.destinationLng)
+                    }
+                  >
+                    Route
+                  </button>
+                )}
+              </div>
             </div>
 
             {editingDest && (
-              <div style={{ marginTop: "10px", display: "flex", flexDirection: "column", gap: "8px" }}>
-                <div style={{ display: "flex", gap: "8px" }}>
+              <div style={{ marginTop: "8px", display: "flex", flexDirection: "column", gap: "6px" }}>
+                <div style={{ display: "flex", gap: "6px" }}>
                   <input
                     class="input"
-                    style={{ flex: 1 }}
-                    placeholder="Search any place, shop, hospital…"
+                    style={{ flex: 1, minHeight: "42px" }}
+                    placeholder="Search place…"
                     value={destQuery}
                     onInput={(e) => setDestQuery((e.target as HTMLInputElement).value)}
                     onKeyDown={(e) => {
@@ -455,7 +442,7 @@ export function GroupScreen({
                   <button
                     type="button"
                     class="btn btn-primary"
-                    style={{ minHeight: "48px", padding: "0 16px" }}
+                    style={{ minHeight: "42px", padding: "0 14px" }}
                     disabled={destBusy}
                     onClick={() => void handleSearchAndSetDestination()}
                   >
@@ -464,7 +451,7 @@ export function GroupScreen({
                 </div>
                 <div class="wrap-row">
                   {DESTINATIONS.filter((d) => !d.shortcut || d.shortcut === "hospital")
-                    .slice(0, 6)
+                    .slice(0, 5)
                     .map((d) => {
                       const st = STOP_BY_ID[d.nearestStopId];
                       return (
@@ -472,7 +459,7 @@ export function GroupScreen({
                           key={d.id}
                           type="button"
                           class="pill-btn"
-                          style={{ fontSize: "0.78rem", minHeight: "36px" }}
+                          style={{ fontSize: "0.75rem", minHeight: "32px", padding: "2px 10px" }}
                           disabled={destBusy}
                           onClick={() =>
                             void applySharedDestination(
@@ -489,335 +476,251 @@ export function GroupScreen({
                 </div>
               </div>
             )}
-
             {destMsg && (
-              <div class="muted" style={{ fontSize: "0.82rem", fontWeight: 700, marginTop: "8px" }}>
+              <div class="muted" style={{ fontSize: "0.78rem", fontWeight: 700, marginTop: "4px" }}>
                 {destMsg}
-              </div>
-            )}
-
-            {room.destinationLat !== null && room.destinationLng !== null && (
-              <div class="grid-2" style={{ marginTop: "10px" }}>
-                <button
-                  type="button"
-                  class="btn btn-primary"
-                  style={{ minHeight: "44px", fontSize: "0.88rem" }}
-                  onClick={() =>
-                    onNavigateDestination(room.destinationName, room.destinationLat, room.destinationLng)
-                  }
-                >
-                  Open Route in Saathi
-                </button>
-                <a
-                  href={`https://www.google.com/maps/dir/?api=1&destination=${room.destinationLat},${room.destinationLng}&travelmode=driving`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="btn"
-                  style={{ minHeight: "44px", fontSize: "0.88rem" }}
-                >
-                  Google Maps ↗
-                </a>
               </div>
             )}
           </section>
 
-          {/* GPS Status Strip */}
-          <div class="row-between" style={{ padding: "0 4px", fontSize: "0.82rem" }}>
-            <span class="muted">
-              {role === "monitor" && !monitorShareGps
-                ? "Monitor view (your GPS hidden)"
-                : userCoords
-                  ? `Your GPS: Live${gpsAccuracyM ? ` (±${gpsAccuracyM} m)` : ""}`
-                  : gpsStatus === "denied"
-                    ? "GPS blocked — allow location to appear on map"
-                    : "Getting your GPS…"}
-            </span>
-            {role === "monitor" ? (
-              <label style={{ display: "flex", alignItems: "center", gap: "6px", cursor: "pointer", fontWeight: 700 }}>
-                <input
-                  type="checkbox"
-                  checked={monitorShareGps}
-                  onChange={(e) => setMonitorShareGps((e.target as HTMLInputElement).checked)}
-                />
-                Share my pin
-              </label>
-            ) : (
-              !userCoords && (
-                <button
-                  type="button"
-                  class="pill-btn"
-                  style={{ minHeight: "34px", padding: "2px 10px", fontSize: "0.76rem" }}
-                  onClick={onRequestFreshGps}
-                >
-                  Retry GPS
-                </button>
-              )
-            )}
-          </div>
-
-          {/* 1 SINGLE LIVE MAP FOR EVERYONE */}
-          <Suspense fallback={<div class="card">Loading group map…</div>}>
+          {/* Single Live Map — ALL members + destination + in-app routes */}
+          <Suspense fallback={<div class="card">Loading map…</div>}>
             <GroupLiveMap
               room={room}
               myMemberId={myMemberId}
               myCoords={role === "monitor" && !monitorShareGps ? null : userCoords}
               selectedMemberId={selectedMember?.id ?? null}
-              onSelectMember={(m) => setSelectedMember(m)}
+              onSelectMember={(m) => {
+                setSelectedMember(m);
+                setShowSteps(false);
+              }}
+              onMemberRouteLoaded={(r) => setMemberRoute(r)}
+              onDestRouteLoaded={(r) => setDestRoute(r)}
             />
           </Suspense>
 
-          {/* Map Legend */}
-          <div class="wrap-row" style={{ justifyContent: "center", fontSize: "0.75rem", color: "var(--muted)" }}>
-            <span>🔵 You</span>
-            <span>🟢 Travelers</span>
-            <span>🟣 Monitor</span>
-            <span>🔴 Destination</span>
-            <span>━ Route to Destination</span>
-            <span>┅ Route to Member</span>
-          </div>
-
-          {/* Selected Member Route Box */}
-          {selectedMember && (
-            <section class="card" style={{ padding: "12px 14px", borderColor: "#0284c7", borderWidth: "2px" }}>
-              <div class="row-between">
-                <strong>Route to {selectedMember.name}</strong>
-                <span class="badge badge-reported tabular">
-                  {distToSelected !== null ? formatDist(distToSelected) : "No GPS yet"}
-                </span>
-              </div>
-              {distToSelected !== null && (
-                <p class="muted" style={{ fontSize: "0.84rem", marginTop: "4px" }}>
-                  Walk ~{Math.max(1, Math.round(distToSelected / 75))} min · Auto est. ₹
-                  {Math.max(10, Math.round(((distToSelected * 1.25) / 1000) * 10))} (@ ₹10/km)
-                </p>
-              )}
-              <div class="grid-2" style={{ marginTop: "8px" }}>
-                {selectedMember.lat !== null && selectedMember.lng !== null && (
-                  <a
-                    href={`https://www.google.com/maps/dir/?api=1&destination=${selectedMember.lat},${selectedMember.lng}&travelmode=walking`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="btn btn-primary"
-                    style={{ minHeight: "42px", fontSize: "0.86rem" }}
-                  >
-                    Directions ↗
-                  </a>
-                )}
+          {/* Compact GPS row (only shown if needed or monitor toggle) */}
+          {(role === "monitor" || !userCoords) && (
+            <div class="row-between" style={{ padding: "0 4px", fontSize: "0.8rem" }}>
+              <span class="muted">
+                {role === "monitor" && !monitorShareGps
+                  ? "Monitor view"
+                  : gpsStatus === "denied"
+                    ? "GPS blocked"
+                    : "Getting GPS…"}
+              </span>
+              {role === "monitor" ? (
+                <label style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: 700 }}>
+                  <input
+                    type="checkbox"
+                    checked={monitorShareGps}
+                    onChange={(e) => setMonitorShareGps((e.target as HTMLInputElement).checked)}
+                  />
+                  Show my pin
+                </label>
+              ) : (
                 <button
                   type="button"
-                  class="btn"
-                  style={{ minHeight: "42px", fontSize: "0.86rem" }}
-                  onClick={() => setSelectedMember(null)}
+                  class="pill-btn"
+                  style={{ minHeight: "30px", padding: "2px 10px", fontSize: "0.74rem" }}
+                  onClick={onRequestFreshGps}
                 >
-                  Clear Line
+                  Retry
                 </button>
+              )}
+            </div>
+          )}
+
+          {/* In-App Directions Card for Tapped Member (NO Google Maps!) */}
+          {selectedMember && (
+            <section class="card" style={{ padding: "10px 12px", borderColor: "#0284c7", borderWidth: "2px" }}>
+              <div class="row-between">
+                <div>
+                  <strong>To {selectedMember.name}</strong>
+                  {memberRoute && (
+                    <div class="muted tabular" style={{ fontSize: "0.82rem", fontWeight: 700 }}>
+                      {formatDistance(memberRoute.distanceM)} ·{" "}
+                      {formatDuration(memberRoute.durationSec / 60)} walk
+                    </div>
+                  )}
+                </div>
+                <div style={{ display: "flex", gap: "6px" }}>
+                  {memberRoute && memberRoute.maneuvers.length > 0 && (
+                    <button
+                      type="button"
+                      class="pill-btn"
+                      style={{ minHeight: "36px", padding: "2px 10px", fontSize: "0.78rem" }}
+                      onClick={() => setShowSteps((v) => !v)}
+                    >
+                      {showSteps ? "Hide" : "Steps"}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    class="pill-btn"
+                    style={{ minHeight: "36px", padding: "2px 10px", fontSize: "0.78rem" }}
+                    onClick={() => {
+                      setSelectedMember(null);
+                      setMemberRoute(null);
+                      setShowSteps(false);
+                    }}
+                  >
+                    ✕
+                  </button>
+                </div>
               </div>
+              {memberRoute?.maneuvers[0] && !showSteps && (
+                <div style={{ fontSize: "0.84rem", marginTop: "6px", color: "var(--ink)" }}>
+                  Next: <strong>{memberRoute.maneuvers[0].instruction}</strong>
+                </div>
+              )}
+              {showSteps && memberRoute && (
+                <ol style={{ margin: "8px 0 0", paddingLeft: "18px", fontSize: "0.82rem", display: "flex", flexDirection: "column", gap: "4px" }}>
+                  {memberRoute.maneuvers.slice(0, 8).map((st, idx) => (
+                    <li key={idx}>{st.instruction}</li>
+                  ))}
+                </ol>
+              )}
             </section>
           )}
 
-          {/* Member List — Tap anyone to see route directly to them */}
-          <section class="card" style={{ padding: "12px 14px" }}>
-            <p class="section-label" style={{ marginBottom: "8px" }}>
-              Members ({room.members.length}) — tap to see route to them
-            </p>
-            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-              {room.members.map((m) => {
-                const isMe = m.id === myMemberId;
-                const d =
-                  !isMe && userCoords && m.lat !== null && m.lng !== null
-                    ? Math.round(haversineMeters(userCoords.lat, userCoords.lng, m.lat, m.lng))
-                    : null;
-                const dotColor = isMe ? "#0284c7" : m.role === "monitor" ? "#7c3aed" : "#15803d";
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    class={`btn btn-block ${selectedMember?.id === m.id ? "btn-primary" : ""}`}
-                    style={{ justifyContent: "space-between", minHeight: "52px", fontSize: "0.9rem" }}
-                    onClick={() => {
-                      if (!isMe) setSelectedMember(m);
-                    }}
-                  >
-                    <span style={{ display: "flex", alignItems: "center", gap: "10px", textAlign: "left" }}>
-                      <span
-                        style={{
-                          width: "12px",
-                          height: "12px",
-                          borderRadius: "999px",
-                          background: dotColor,
-                          flexShrink: 0,
-                        }}
-                      />
-                      <span>
-                        <strong>{m.name}</strong> {isMe ? "(You)" : ""}
-                        <div class="muted" style={{ fontSize: "0.74rem", fontWeight: 500 }}>
-                          {m.role === "monitor" ? "Monitoring" : "Traveling"} ·{" "}
-                          {m.lat !== null && m.lng !== null ? formatAge(m.updatedAt) : "Waiting GPS"}
-                        </div>
-                      </span>
-                    </span>
-                    <span
-                      class={`badge ${m.role === "monitor" ? "badge-sample" : "badge-verified"}`}
-                      style={{ fontSize: "0.72rem" }}
-                    >
-                      {d !== null ? formatDist(d) : m.role === "monitor" ? "Monitor" : m.lat !== null ? "Live" : "No GPS"}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-
-          <button type="button" class="btn btn-danger btn-block" onClick={handleLeave}>
-            Stop Sharing &amp; Leave Group
-          </button>
+          {/* Compact Member Strip (tap any person to see in-app route!) */}
+          <div class="wrap-row" style={{ gap: "6px" }}>
+            {room.members.map((m) => {
+              const isMe = m.id === myMemberId;
+              const isSel = selectedMember?.id === m.id;
+              const d =
+                !isMe && userCoords && m.lat !== null && m.lng !== null
+                  ? haversineMeters(userCoords.lat, userCoords.lng, m.lat, m.lng)
+                  : null;
+              const dot = isMe ? "#0284c7" : m.role === "monitor" ? "#7c3aed" : "#15803d";
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  class="pill-btn"
+                  style={{
+                    minHeight: "40px",
+                    padding: "4px 12px",
+                    fontSize: "0.82rem",
+                    borderColor: isSel ? "#0284c7" : "var(--border)",
+                    borderWidth: isSel ? "2px" : "1px",
+                    background: isSel ? "#e0f2fe" : "var(--surface)",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                  }}
+                  onClick={() => {
+                    if (!isMe) {
+                      setSelectedMember(m);
+                      setShowSteps(false);
+                    }
+                  }}
+                >
+                  <span style={{ width: "9px", height: "9px", borderRadius: "999px", background: dot }} />
+                  <strong>{isMe ? "You" : m.name}</strong>
+                  <span class="muted tabular" style={{ fontSize: "0.74rem" }}>
+                    {d !== null
+                      ? formatDistance(d)
+                      : m.role === "monitor"
+                        ? "Monitor"
+                        : m.lat !== null
+                          ? formatAgeShort(m.updatedAt)
+                          : "—"}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </>
       ) : entryMode === "pick" ? (
-        /* STEP 1: Clean choice — Create or Join Group Travel */
-        <>
+        /* STEP 1: Just 2 big clear buttons */
+        <div style={{ display: "flex", flexDirection: "column", gap: "12px", marginTop: "8px" }}>
+          <h2 class="heading-lg">Group Travel</h2>
           <button
             type="button"
-            class="card card-highlight"
-            style={{
-              textAlign: "left",
-              width: "100%",
-              cursor: "pointer",
-              display: "flex",
-              flexDirection: "column",
-              gap: "6px",
-              padding: "20px 18px",
-            }}
+            class="btn btn-accent btn-block"
+            style={{ minHeight: "68px", fontSize: "1.15rem" }}
             onClick={() => {
               setErr(null);
               setEntryMode("create");
             }}
           >
-            <strong style={{ fontSize: "1.2rem" }}>1. Create Group Travel →</strong>
-            <span class="muted" style={{ fontSize: "0.9rem" }}>
-              Start a shared trip map, set destination for everyone, and get a 6-letter code.
-            </span>
+            Create Group
           </button>
-
           <button
             type="button"
-            class="card"
-            style={{
-              textAlign: "left",
-              width: "100%",
-              cursor: "pointer",
-              display: "flex",
-              flexDirection: "column",
-              gap: "6px",
-              padding: "20px 18px",
-              borderColor: "var(--accent)",
-              borderWidth: "2px",
-            }}
+            class="btn btn-primary btn-block"
+            style={{ minHeight: "68px", fontSize: "1.15rem" }}
             onClick={() => {
               setErr(null);
               setEntryMode("join");
             }}
           >
-            <strong style={{ fontSize: "1.2rem" }}>2. Join Group Travel →</strong>
-            <span class="muted" style={{ fontSize: "0.9rem" }}>
-              Enter a group code shared by family or friends to see everyone on one live map.
-            </span>
+            Join Group
           </button>
-        </>
+          {familyPhone.trim() && (
+            <a href={`tel:${familyPhone.trim()}`} class="btn btn-block" style={{ marginTop: "8px" }}>
+              <IconPhone size={20} />
+              <span>Call Family</span>
+            </a>
+          )}
+        </div>
       ) : (
-        /* STEP 2: Focused Create OR Join Form */
-        <section class="card" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+        /* STEP 2: Minimal Create or Join Form */
+        <section class="card" style={{ display: "flex", flexDirection: "column", gap: "12px", marginTop: "8px" }}>
           <div class="row-between">
-            <strong style={{ fontSize: "1.1rem" }}>
-              {entryMode === "create" ? "Create Group Travel" : "Join Group Travel"}
-            </strong>
+            <h2 class="heading-md">{entryMode === "create" ? "Create Group" : "Join Group"}</h2>
             <button
               type="button"
               class="pill-btn"
-              style={{ minHeight: "36px", padding: "2px 12px" }}
+              style={{ minHeight: "34px", padding: "2px 10px" }}
               onClick={() => {
                 setErr(null);
                 setEntryMode("pick");
               }}
             >
-              ← Change
+              Back
             </button>
           </div>
 
           {entryMode === "join" && (
-            <div>
-              <label for="group-join-code" class="section-label" style={{ display: "block", marginBottom: "4px" }}>
-                Group Code
-              </label>
-              <input
-                id="group-join-code"
-                class="input"
-                style={{ fontSize: "1.3rem", fontWeight: 800, letterSpacing: "0.14em", textAlign: "center" }}
-                placeholder="e.g. A3F9C2"
-                value={joinCode}
-                onInput={(e) => setJoinCode(cleanCode((e.target as HTMLInputElement).value))}
-              />
-            </div>
-          )}
-
-          <div>
-            <label for="group-my-name" class="section-label" style={{ display: "block", marginBottom: "4px" }}>
-              Your Name
-            </label>
             <input
-              id="group-my-name"
+              id="group-join-code"
               class="input"
-              placeholder="e.g. Farukh / Aaji / Papa"
-              value={myName}
-              onInput={(e) => setMyName((e.target as HTMLInputElement).value)}
+              style={{ fontSize: "1.3rem", fontWeight: 800, letterSpacing: "0.14em", textAlign: "center" }}
+              placeholder="Enter 6-letter code"
+              value={joinCode}
+              onInput={(e) => setJoinCode(cleanCode((e.target as HTMLInputElement).value))}
             />
-          </div>
-
-          <div>
-            <p class="section-label" style={{ marginBottom: "6px" }}>How are you joining?</p>
-            <div class="grid-2">
-              <button
-                type="button"
-                class={`btn ${role === "traveler" ? "btn-primary" : ""}`}
-                onClick={() => setRole("traveler")}
-              >
-                Traveling Together
-              </button>
-              <button
-                type="button"
-                class={`btn ${role === "monitor" ? "btn-primary" : ""}`}
-                onClick={() => setRole("monitor")}
-              >
-                Monitor (Parent)
-              </button>
-            </div>
-          </div>
-
-          {entryMode === "create" && (
-            <div>
-              <label for="group-trip-name" class="section-label" style={{ display: "block", marginBottom: "4px" }}>
-                Trip Name (optional)
-              </label>
-              <input
-                id="group-trip-name"
-                class="input"
-                placeholder={`e.g. ${defaultDestinationName} Trip`}
-                value={tripName}
-                onInput={(e) => setTripName((e.target as HTMLInputElement).value)}
-              />
-            </div>
           )}
 
-          <label style={{ display: "flex", gap: "8px", alignItems: "flex-start", fontSize: "0.82rem", cursor: "pointer" }}>
-            <input
-              type="checkbox"
-              checked={consent}
-              onChange={(e) => setConsent((e.target as HTMLInputElement).checked)}
-              style={{ width: "20px", height: "20px", marginTop: "2px" }}
-            />
-            <span>
-              Share live location only inside this temporary 24-hour group. You can stop anytime.
-            </span>
-          </label>
+          <input
+            id="group-my-name"
+            class="input"
+            placeholder="Your name"
+            value={myName}
+            onInput={(e) => setMyName((e.target as HTMLInputElement).value)}
+          />
+
+          <div class="grid-2">
+            <button
+              type="button"
+              class={`btn ${role === "traveler" ? "btn-primary" : ""}`}
+              style={{ minHeight: "46px" }}
+              onClick={() => setRole("traveler")}
+            >
+              Traveler
+            </button>
+            <button
+              type="button"
+              class={`btn ${role === "monitor" ? "btn-primary" : ""}`}
+              style={{ minHeight: "46px" }}
+              onClick={() => setRole("monitor")}
+            >
+              Monitor
+            </button>
+          </div>
 
           {err && (
             <div class="status-banner status-safety" role="alert">
@@ -825,50 +728,17 @@ export function GroupScreen({
             </div>
           )}
 
-          {entryMode === "create" ? (
-            <button
-              type="button"
-              class="btn btn-accent btn-block"
-              style={{ minHeight: "54px" }}
-              disabled={busy}
-              onClick={handleCreate}
-            >
-              {busy ? "Creating…" : "Create Group & Open Live Map"}
-            </button>
-          ) : (
-            <button
-              type="button"
-              class="btn btn-primary btn-block"
-              style={{ minHeight: "54px" }}
-              disabled={busy}
-              onClick={handleJoin}
-            >
-              {busy ? "Joining…" : "Join Group & Open Live Map"}
-            </button>
-          )}
+          <button
+            type="button"
+            class={`btn btn-block ${entryMode === "create" ? "btn-accent" : "btn-primary"}`}
+            style={{ minHeight: "54px" }}
+            disabled={busy}
+            onClick={entryMode === "create" ? handleCreate : handleJoin}
+          >
+            {busy ? "Please wait…" : entryMode === "create" ? "Start Group" : "Join Group"}
+          </button>
         </section>
       )}
-
-      {/* Direct Family Emergency Call */}
-      <section class="card">
-        <label for="fam-phone-quick" class="section-label" style={{ display: "block", marginBottom: "6px" }}>
-          Quick Family Phone (optional)
-        </label>
-        <input
-          id="fam-phone-quick"
-          class="input"
-          type="tel"
-          placeholder="e.g. 98XXXXXXXX"
-          value={familyPhone}
-          onInput={(e) => onUpdatePhone((e.target as HTMLInputElement).value)}
-        />
-        {familyPhone.trim() && (
-          <a href={`tel:${familyPhone.trim()}`} class="btn btn-accent btn-block" style={{ marginTop: "10px" }}>
-            <IconPhone size={20} />
-            <span>Call Family</span>
-          </a>
-        )}
-      </section>
     </main>
   );
 }

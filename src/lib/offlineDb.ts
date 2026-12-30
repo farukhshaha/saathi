@@ -28,7 +28,7 @@ function openDb(): Promise<IDBDatabase> {
 
 export const DEFAULT_PREFS: UserPrefs = {
   lang: "mr",
-  profile: "senior",
+  profile: "student",
   textSize: "normal",
   highContrast: false,
   maxWalkMeters: 500,

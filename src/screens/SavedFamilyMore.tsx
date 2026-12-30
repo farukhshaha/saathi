@@ -485,10 +485,7 @@ export function MoreScreen({
           <div key={hw.name} style={{ borderTop: "1px solid var(--border)", paddingTop: "8px", marginTop: "6px", fontSize: "0.86rem" }}>
             <strong>{hw.name}</strong>
             <div class="muted" style={{ fontSize: "0.8rem" }}>{hw.nodes}</div>
-            <div style={{ fontSize: "0.8rem", margin: "4px 0 8px" }}>{hw.tollInfo}</div>
-            <a href={hw.mapsUrl} target="_blank" rel="noopener noreferrer" class="badge badge-reported" style={{ textDecoration: "none", padding: "5px 10px" }}>
-              Open in Google Maps ↗
-            </a>
+            <div style={{ fontSize: "0.8rem", margin: "4px 0 4px" }}>{hw.tollInfo}</div>
           </div>
         ))}
         <a

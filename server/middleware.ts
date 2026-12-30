@@ -216,7 +216,7 @@ export function createApiMiddleware() {
           id,
           stopId: String(body.stopId ?? "unknown").slice(0, 80),
           rating: rating as "easy" | "okay" | "hard",
-          profile: String(body.profile ?? "senior").slice(0, 40),
+          profile: String(body.profile ?? "student").slice(0, 40),
           createdAt: new Date().toISOString(),
         });
         sendJson(res, 201, result);
