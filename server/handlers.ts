@@ -2,6 +2,11 @@ import { GoogleGenAI, Type, type FunctionDeclaration } from "@google/genai";
 import crypto from "node:crypto";
 import { DESTINATIONS, DEST_BY_ID, STOPS, matchDestinationByQuery } from "../src/data";
 import { findAndRankRoutes } from "../src/engine/routeFinder";
+import {
+  buildIntercityJourneyOptions,
+  findNearestOfKind,
+  matchIntercityTarget,
+} from "../src/lib/intercity";
 import type { BarrierKind, BarrierReport, Lang, RiderProfile, ToolTraceEntry } from "../src/types/transit";
 import {
   createShareRecord,
@@ -263,24 +268,173 @@ function fallbackUnderstand(text: string | undefined, originStopId: string, prof
   };
 }
 
+// Reverse-geocode cache (rounded ~110m grid key) so repeated checks are instant
+const geocodeCache = new Map<string, string>();
+
+export async function handleLocate(body: {
+  lat?: number;
+  lng?: number;
+  lang?: Lang;
+}) {
+  const lat = Number(body.lat);
+  const lng = Number(body.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    return { ok: false, error: "Valid lat and lng required" };
+  }
+
+  const key = `${lat.toFixed(3)},${lng.toFixed(3)}`;
+  let placeLabel = geocodeCache.get(key) ?? "";
+
+  if (!placeLabel) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4000);
+      const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1`;
+      const res = await fetch(url, {
+        signal: controller.signal,
+        headers: {
+          "User-Agent": "SaathiMobilityPWA/1.0 (https://github.com/farukhshaha/saathi)",
+          Accept: "application/json",
+        },
+      });
+      clearTimeout(timer);
+      if (res.ok) {
+        const data = (await res.json()) as {
+          name?: string;
+          display_name?: string;
+          address?: Record<string, string>;
+        };
+        const a = data.address ?? {};
+        const primary =
+          data.name ||
+          a.amenity ||
+          a.university ||
+          a.college ||
+          a.hospital ||
+          a.building ||
+          a.road ||
+          a.quarter ||
+          a.neighbourhood ||
+          a.suburb ||
+          a.locality;
+        const area =
+          a.suburb || a.neighbourhood || a.quarter || a.city_district || a.town || a.city || "Chhatrapati Sambhajinagar";
+        placeLabel = primary
+          ? area && !primary.includes(area)
+            ? `${primary}, ${area}`
+            : primary
+          : (data.display_name?.split(",").slice(0, 2).join(", ").trim() ?? "");
+        if (placeLabel) geocodeCache.set(key, placeLabel);
+      }
+    } catch {
+      // fall through cleanly to nearest stop name
+    }
+  }
+
+  const nearestStop = findNearestOfKind(lat, lng);
+  const nearestBusHub = findNearestOfKind(lat, lng, ["stop-cbs", "stop-cidco"]);
+  const nearestRail = findNearestOfKind(lat, lng, ["stop-railway"]);
+
+  if (!placeLabel) {
+    placeLabel = nearestStop
+      ? `Near ${nearestStop.stop.name.en} (${nearestStop.distanceM} m away)`
+      : "Your current GPS location";
+  }
+
+  const walkMin = nearestStop ? Math.max(1, Math.round(nearestStop.distanceM / 75)) : null;
+
+  return {
+    ok: true,
+    lat,
+    lng,
+    placeLabel,
+    nearestStop: nearestStop
+      ? {
+          id: nearestStop.stop.id,
+          name: nearestStop.stop.name,
+          distanceM: nearestStop.distanceM,
+          direction: nearestStop.direction,
+          walkMin,
+        }
+      : null,
+    nearestBusHub: nearestBusHub
+      ? {
+          id: nearestBusHub.stop.id,
+          name: nearestBusHub.stop.name,
+          distanceM: nearestBusHub.distanceM,
+          direction: nearestBusHub.direction,
+        }
+      : null,
+    nearestRail: nearestRail
+      ? {
+          id: nearestRail.stop.id,
+          name: nearestRail.stop.name,
+          distanceM: nearestRail.distanceM,
+          direction: nearestRail.direction,
+        }
+      : null,
+    exitGuidance: nearestStop
+      ? `You are at ${placeLabel}. Step 1: Walk outside your building/campus gate to the main road. Step 2: Head ${nearestStop.direction} ~${nearestStop.distanceM} m (${walkMin} min) to ${nearestStop.stop.name.en} — tap Open Live Map to see every turn.`
+      : `You are at ${placeLabel}. Walk outside to the main road and open Live Map for directions.`,
+  };
+}
+
 export async function handleUnderstand(body: {
   text?: string;
   audioBase64?: string;
   audioMimeType?: string;
   originStopId?: string;
+  detectedPlace?: string;
+  userLat?: number;
+  userLng?: number;
   profile?: RiderProfile;
   lang?: Lang;
 }) {
   const originStopId = body.originStopId ?? "stop-cbs";
   const defaultProfile: RiderProfile = body.profile ?? "senior";
   const lang: Lang = body.lang ?? "mr";
+
+  // Immediately support major intercity destinations like Pune, Mumbai, Nagpur, Nashik, Hyderabad!
+  if (body.text) {
+    const city = matchIntercityTarget(body.text);
+    if (city) {
+      const place = body.detectedPlace || "your current location";
+      const opts = buildIntercityJourneyOptions({
+        city,
+        placeLabel: place,
+        originStopId,
+        userLat: body.userLat ?? null,
+        userLng: body.userLng ?? null,
+      });
+      return {
+        mode: "gemini" as const,
+        destinationId: city.id,
+        destinationName: city.name,
+        profile: defaultProfile,
+        transcript: body.text,
+        explanation: opts[0]?.why[lang] ?? null,
+        toolTrace: [
+          {
+            tool: "plan_intercity_hub_steps",
+            args: { city: city.name.en, from: place, userLat: body.userLat ?? null, userLng: body.userLng ?? null },
+            resultSummary: `Built ${opts.length} door-to-hub micro-step routes via ${opts[0]?.boardingPoint ?? "hub"}.`,
+            timestamp: new Date().toISOString(),
+          },
+        ],
+        options: opts,
+      };
+    }
+  }
+
   const ai = getAiClient();
 
   if (!ai) {
     return fallbackUnderstand(body.text, originStopId, defaultProfile);
   }
 
-  const destCatalog = DESTINATIONS.map((d) => `${d.id}: ${d.name.en} (${d.name.mr})`).join("\n");
+  const destCatalog =
+    DESTINATIONS.map((d) => `${d.id}: ${d.name.en} (${d.name.mr})`).join("\n") +
+    "\nIntercity cities (supported with campus-to-hub step-by-step guidance):\ncity-pune: Pune (पुणे)\ncity-mumbai: Mumbai (मुंबई)\ncity-nagpur: Nagpur (नागपूर)\ncity-nashik: Nashik (नाशिक)\ncity-hyderabad: Hyderabad (हैदराबाद)\ncity-shirdi: Shirdi (शिर्डी)\ncity-nanded: Nanded (नांदेड)\ncity-jalna: Jalna (जालना)";
   const stopCatalog = STOPS.map((s) => `${s.id}: ${s.name.en}`).join("\n");
 
   const toolTrace: ToolTraceEntry[] = [];
@@ -396,6 +550,7 @@ ${body.text ? `Rider message: ${body.text}` : "Listen to the rider audio clip."}
     if (!first) throw lastErr ?? new Error("All Gemini models busy");
 
     let matchedDestId: string | null = null;
+    let matchedDestName: { mr: string; hi: string; en: string } | undefined = undefined;
     let resolvedProfile: RiderProfile = defaultProfile;
     let options = undefined;
 
@@ -404,10 +559,31 @@ ${body.text ? `Rider message: ${body.text}` : "Listen to the rider audio clip."}
       const args = (call.args ?? {}) as Record<string, unknown>;
       if (call.name === "find_routes" || call.name === "score_route") {
         const destId = String(args.destination_id ?? "");
+        const intercity = matchIntercityTarget(destId.replace(/^city-/, ""));
         const dest = DEST_BY_ID[destId];
         const prof = String(args.profile ?? defaultProfile) as RiderProfile;
-        if (dest) {
+        if (intercity) {
+          matchedDestId = intercity.id;
+          matchedDestName = intercity.name;
+          resolvedProfile = ["senior", "wheelchair", "low_vision", "student", "newcomer"].includes(prof)
+            ? prof
+            : defaultProfile;
+          options = buildIntercityJourneyOptions({
+            city: intercity,
+            placeLabel: body.detectedPlace || "your current location",
+            originStopId,
+            userLat: body.userLat ?? null,
+            userLng: body.userLng ?? null,
+          });
+          toolTrace.push({
+            tool: call.name,
+            args,
+            resultSummary: `Built ${options.length} campus-to-hub step-by-step routes for ${intercity.name.en}.`,
+            timestamp: new Date().toISOString(),
+          });
+        } else if (dest) {
           matchedDestId = dest.id;
+          matchedDestName = dest.name;
           resolvedProfile = ["senior", "wheelchair", "low_vision", "student", "newcomer"].includes(prof)
             ? prof
             : defaultProfile;
@@ -471,8 +647,9 @@ Mode: ${easiest.modeSummary}, Time: ${easiest.durationMin ?? "Not known"} min, F
     return {
       mode: "gemini" as const,
       destinationId: matchedDestId,
+      destinationName: matchedDestName,
       profile: resolvedProfile,
-      transcript: body.text ?? "(audio input processed by Gemini 3.8 Flash)",
+      transcript: body.text ?? "(audio input processed by Gemini)",
       explanation,
       toolTrace,
       options,

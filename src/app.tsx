@@ -7,11 +7,14 @@ import { pickLoc, t } from "./i18n";
 import {
   fetchApiStatus,
   fetchBarrierReports,
+  locateUser,
   patchShareLink,
   submitBarrierReport,
   submitTripFeedback,
   understandRequest,
+  type LocateResponse,
 } from "./lib/api";
+import { buildIntercityJourneyOptions, matchIntercityTarget } from "./lib/intercity";
 import {
   deleteSavedTrip,
   listQueuedReports,
@@ -67,6 +70,7 @@ export function App() {
   const [updateReady, setUpdateReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [askError, setAskError] = useState<string | null>(null);
+  const [userLocation, setUserLocation] = useState<LocateResponse | null>(null);
 
   const [destination, setDestination] = useState<Destination | null>(DEST_BY_ID["dest-ghati"] ?? null);
   const [transcript, setTranscript] = useState<string | null>(null);
@@ -228,6 +232,30 @@ export function App() {
           handleQuickDestination(local);
           return;
         }
+        const city = matchIntercityTarget(args.text);
+        if (city) {
+          const fakeDest: Destination = {
+            id: city.id,
+            name: city.name,
+            nearestStopId: city.recommendedHub,
+            keywords: city.keywords,
+            provenance: "estimated",
+            source: "Intercity hub guidance",
+            updatedAt: "2026-12-30",
+          };
+          setDestination(fakeDest);
+          setOptions(
+            buildIntercityJourneyOptions({
+              city,
+              placeLabel: userLocation?.placeLabel ?? "your current location",
+              originStopId: prefs.originStopId,
+              userLat: userLocation?.lat ?? null,
+              userLng: userLocation?.lng ?? null,
+            })
+          );
+          go("confirm");
+          return;
+        }
         setAskError(
           prefs.lang === "mr"
             ? "ऑफलाइन असताना हे ठिकाण सापडले नाही. खालील बटणांमधून निवडा."
@@ -240,6 +268,9 @@ export function App() {
       const res = await understandRequest({
         ...args,
         originStopId: prefs.originStopId,
+        detectedPlace: userLocation?.placeLabel,
+        userLat: userLocation?.lat,
+        userLng: userLocation?.lng,
         profile: prefs.profile,
         lang: prefs.lang,
       });
@@ -250,6 +281,17 @@ export function App() {
 
       const matched =
         (res.destinationId && DEST_BY_ID[res.destinationId]) ||
+        (res.destinationId && res.destinationName
+          ? ({
+              id: res.destinationId,
+              name: res.destinationName,
+              nearestStopId: res.options?.[0]?.destinationStopId ?? "stop-cbs",
+              keywords: [],
+              provenance: "estimated",
+              source: "Intercity hub guidance",
+              updatedAt: "2026-12-30",
+            } satisfies Destination)
+          : null) ||
         (args.text ? matchDestinationByQuery(args.text) : null) ||
         null;
 
@@ -414,6 +456,19 @@ export function App() {
           geminiActive={geminiActive}
           busy={busy}
           askError={askError}
+          userLocation={userLocation}
+          onDetectLocation={async (lat, lng) => {
+            try {
+              const loc = await locateUser({ lat, lng, lang: prefs.lang });
+              if (loc.ok) {
+                setUserLocation(loc);
+                if (loc.nearestStop?.id) updatePrefs({ originStopId: loc.nearestStop.id });
+              }
+              return loc;
+            } catch {
+              return null;
+            }
+          }}
           onSetLang={(lang: Lang) => updatePrefs({ lang })}
           onSetOrigin={(originStopId) => updatePrefs({ originStopId })}
           onQuickDestination={handleQuickDestination}

@@ -11,6 +11,7 @@ import {
   handleCheckBus,
   handleListVoices,
   handleLiveToken,
+  handleLocate,
   handleTts,
   handleUnderstand,
   patchShareEntry,
@@ -117,6 +118,14 @@ export function createApiMiddleware() {
         const lang = (parsed.searchParams.get("lang") ?? undefined) as "mr" | "hi" | "en" | undefined;
         const result = await handleListVoices(lang);
         sendJson(res, 200, result, false);
+        return;
+      }
+
+      if (req.method === "POST" && parsed.pathname === "/api/locate") {
+        if (!enforceAiLimit(req, res, "locate", 30)) return;
+        const body = await readJsonBody(req, 8 * 1024);
+        const result = await handleLocate(body as never);
+        sendJson(res, result.ok ? 200 : 400, result, true);
         return;
       }
 

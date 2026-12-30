@@ -23,9 +23,45 @@ async function postJson<T>(url: string, body: unknown, timeoutMs = 9000): Promis
   }
 }
 
+export interface LocateResponse {
+  ok: boolean;
+  lat: number;
+  lng: number;
+  placeLabel: string;
+  nearestStop: {
+    id: string;
+    name: { mr: string; hi: string; en: string };
+    distanceM: number;
+    direction: string;
+    walkMin: number;
+  } | null;
+  nearestBusHub: {
+    id: string;
+    name: { mr: string; hi: string; en: string };
+    distanceM: number;
+    direction: string;
+  } | null;
+  nearestRail: {
+    id: string;
+    name: { mr: string; hi: string; en: string };
+    distanceM: number;
+    direction: string;
+  } | null;
+  exitGuidance: string;
+}
+
+export async function locateUser(payload: {
+  lat: number;
+  lng: number;
+  lang: Lang;
+}): Promise<LocateResponse> {
+  return postJson<LocateResponse>("/api/locate", payload, 7000);
+}
+
 export interface UnderstandResponse {
   mode: "gemini" | "fallback";
   destinationId: string | null;
+  destinationName?: { mr: string; hi: string; en: string };
   profile: RiderProfile | null;
   transcript: string | null;
   explanation: string | null;
@@ -38,6 +74,9 @@ export async function understandRequest(payload: {
   audioBase64?: string;
   audioMimeType?: string;
   originStopId: string;
+  detectedPlace?: string;
+  userLat?: number;
+  userLng?: number;
   profile: RiderProfile;
   lang: Lang;
 }): Promise<UnderstandResponse> {

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { DESTINATIONS, DEST_BY_ID, STOPS } from "../data";
 import { findNearestStop } from "../lib/routing";
 import { pickLoc, t } from "../i18n";
-import { getLiveToken } from "../lib/api";
+import { getLiveToken, type LocateResponse } from "../lib/api";
 import { recordAudioClip, speak, vibrate } from "../lib/speech";
 import type { Destination, Lang, UserPrefs } from "../types/transit";
 import { IconFamily, IconHome, IconHospital, IconMic, IconPhone } from "../components/Icons";
@@ -13,6 +13,8 @@ export function AskScreen({
   geminiActive,
   busy,
   askError,
+  userLocation,
+  onDetectLocation,
   onSetLang,
   onSetOrigin,
   onQuickDestination,
@@ -25,6 +27,8 @@ export function AskScreen({
   geminiActive: boolean | null;
   busy: boolean;
   askError: string | null;
+  userLocation: LocateResponse | null;
+  onDetectLocation: (lat: number, lng: number) => Promise<LocateResponse | null>;
   onSetLang: (lang: Lang) => void;
   onSetOrigin: (stopId: string) => void;
   onQuickDestination: (dest: Destination) => void;
@@ -227,18 +231,21 @@ export function AskScreen({
                 setNearestMsg("GPS unavailable on this device.");
                 return;
               }
-              setNearestMsg("Finding nearest stop…");
+              setNearestMsg("Detecting your exact place & nearest stop…");
               navigator.geolocation.getCurrentPosition(
-                (pos) => {
+                async (pos) => {
                   const found = findNearestStop(pos.coords.latitude, pos.coords.longitude, STOPS);
-                  if (found) {
-                    onSetOrigin(found.stop.id);
+                  if (found) onSetOrigin(found.stop.id);
+                  const loc = await onDetectLocation(pos.coords.latitude, pos.coords.longitude);
+                  if (loc?.ok) {
+                    setNearestMsg(loc.exitGuidance);
+                  } else if (found) {
                     setNearestMsg(
                       `${pickLoc(found.stop.name, prefs.lang)} · ${found.distanceM} m away`
                     );
                   }
                 },
-                () => setNearestMsg("Allow GPS permission to auto-detect your nearest stop."),
+                () => setNearestMsg("Allow GPS permission to auto-detect your campus/building & nearest stop."),
                 { enableHighAccuracy: true, timeout: 8000 }
               );
             }}
@@ -258,10 +265,15 @@ export function AskScreen({
             </option>
           ))}
         </select>
-        {nearestMsg && (
-          <p class="badge badge-verified" style={{ marginTop: "8px" }} role="status">
-            {nearestMsg}
-          </p>
+        {(userLocation || nearestMsg) && (
+          <div class="status-banner status-info" style={{ marginTop: "8px", fontSize: "0.84rem", flexDirection: "column", alignItems: "flex-start", gap: "4px" }} role="status">
+            {userLocation && (
+              <div>
+                <strong>You are at:</strong> {userLocation.placeLabel}
+              </div>
+            )}
+            {nearestMsg && <div>{nearestMsg}</div>}
+          </div>
         )}
       </section>
 

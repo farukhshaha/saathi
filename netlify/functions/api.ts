@@ -10,6 +10,7 @@ import {
   handleCheckBus,
   handleListVoices,
   handleLiveToken,
+  handleLocate,
   handleTts,
   handleUnderstand,
   patchShareEntry,
@@ -46,6 +47,11 @@ export default async (req: Request): Promise<Response> => {
     if (req.method === "GET" && path === "/api/voices") {
       const lang = (url.searchParams.get("lang") ?? undefined) as "mr" | "hi" | "en" | undefined;
       return json(200, await handleListVoices(lang));
+    }
+    if (req.method === "POST" && path === "/api/locate") {
+      const body = await req.json();
+      const result = await handleLocate(body);
+      return json(result.ok ? 200 : 400, result);
     }
     if (req.method === "POST" && path === "/api/tts") {
       const body = await req.json();
