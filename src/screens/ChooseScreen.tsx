@@ -5,6 +5,7 @@ import type { Destination, JourneyOption, Lang, ToolTraceEntry } from "../types/
 import { ProvenanceChip } from "../components/Chrome";
 import { IconAlert, IconBookmark, IconMap, IconPhone } from "../components/Icons";
 
+const LiveStreetMap = lazy(() => import("../components/LiveStreetMap"));
 const SimpleCorridorMap = lazy(() => import("../components/SimpleCorridorMap"));
 
 export function ChooseScreen({
@@ -227,16 +228,34 @@ export function ChooseScreen({
         );
       })}
 
-      {/* Lazy-loaded simple offline map */}
+      {/* Lazy-loaded REAL OpenStreetMap + OSRM Street Route */}
       {options[0] && (
         <>
-          <button type="button" class="btn btn-block" onClick={() => setShowMap((v) => !v)}>
+          <button type="button" class="btn btn-block btn-primary" onClick={() => setShowMap((v) => !v)}>
             <IconMap size={20} />
-            <span>{showMap ? t(lang, "hideMap") : t(lang, "showMap")}</span>
+            <span>
+              {showMap
+                ? t(lang, "hideMap")
+                : lang === "mr"
+                  ? "लाईव्ह रस्ता नकाशा दाखवा (OpenStreetMap)"
+                  : lang === "hi"
+                    ? "लाइव सड़क मैप दिखाएँ (OpenStreetMap)"
+                    : "Show Live Street Map (OpenStreetMap)"}
+            </span>
           </button>
           {showMap && (
-            <Suspense fallback={<div class="card">Loading map…</div>}>
-              <SimpleCorridorMap option={options[0]} lang={lang} />
+            <Suspense fallback={<div class="card">Loading live street map…</div>}>
+              {typeof navigator !== "undefined" && navigator.onLine ? (
+                <LiveStreetMap
+                  originStopId={options[0].originStopId}
+                  destinationStopId={options[0].destinationStopId}
+                  routeMode={options[0].routeId ? "foot" : "driving"}
+                  height={320}
+                  lang={lang}
+                />
+              ) : (
+                <SimpleCorridorMap option={options[0]} lang={lang} />
+              )}
             </Suspense>
           )}
         </>

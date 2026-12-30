@@ -1,8 +1,11 @@
-import { useEffect } from "preact/hooks";
+import { lazy, Suspense } from "preact/compat";
+import { useEffect, useState } from "preact/hooks";
 import { pickLoc, t } from "../i18n";
 import { prefetchSpeech, speak, vibrate } from "../lib/speech";
 import type { JourneyOption, Lang } from "../types/transit";
-import { IconAlert, IconCamera, IconCard, IconCheck, IconPhone, IconRefresh, IconVolume } from "../components/Icons";
+import { IconAlert, IconCamera, IconCard, IconCheck, IconMap, IconPhone, IconRefresh, IconVolume } from "../components/Icons";
+
+const LiveStreetMap = lazy(() => import("../components/LiveStreetMap"));
 
 export function GoScreen({
   option,
@@ -30,6 +33,7 @@ export function GoScreen({
   onArrived: () => void;
 }) {
   const step = option.steps[stepIndex] ?? option.steps[0];
+  const [showMap, setShowMap] = useState(false);
   const total = option.steps.length;
   const pct = total > 0 ? Math.round(((stepIndex + 1) / total) * 100) : 0;
 
@@ -141,6 +145,30 @@ export function GoScreen({
           <span>{t(lang, "missedBus")}</span>
         </button>
       </section>
+
+      <button type="button" class="btn btn-block" onClick={() => setShowMap((v) => !v)}>
+        <IconMap size={20} />
+        <span>
+          {showMap
+            ? t(lang, "hideMap")
+            : lang === "mr"
+              ? "माझे स्थान आणि थांबा नकाशावर पहा"
+              : lang === "hi"
+                ? "मेरी लोकेशन और स्टॉप मैप पर देखें"
+                : "Show Live Street Map & Nearest Stop"}
+        </span>
+      </button>
+      {showMap && (
+        <Suspense fallback={<div class="card">Loading map…</div>}>
+          <LiveStreetMap
+            originStopId={option.originStopId}
+            destinationStopId={option.destinationStopId}
+            routeMode={option.routeId ? "foot" : "driving"}
+            height={280}
+            lang={lang}
+          />
+        </Suspense>
+      )}
 
       <a href="tel:112" class="btn btn-danger btn-block" role="button">
         <IconPhone size={20} />

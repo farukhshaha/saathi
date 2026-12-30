@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { DESTINATIONS, DEST_BY_ID, STOPS } from "../data";
+import { findNearestStop } from "../lib/routing";
 import { pickLoc, t } from "../i18n";
 import { getLiveToken } from "../lib/api";
 import { recordAudioClip, speak, vibrate } from "../lib/speech";
@@ -34,6 +35,7 @@ export function AskScreen({
   const [text, setText] = useState("");
   const [recording, setRecording] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
+  const [nearestMsg, setNearestMsg] = useState<string | null>(null);
   const [liveState, setLiveState] = useState<"idle" | "connecting" | "live" | "error">("idle");
   const [liveNote, setLiveNote] = useState<string | null>(null);
   const recorderRef = useRef<Awaited<ReturnType<typeof recordAudioClip>> | null>(null);
@@ -210,11 +212,40 @@ export function AskScreen({
         )}
       </section>
 
-      {/* Starting Stop Selector */}
+      {/* Starting Stop Selector + 1-Tap GPS Nearest Stop */}
       <section class="card" style={{ padding: "12px 14px" }}>
-        <label for="origin-stop-select" class="section-label" style={{ display: "block", marginBottom: "6px" }}>
-          {t(prefs.lang, "fromStop")}
-        </label>
+        <div class="row-between" style={{ marginBottom: "6px" }}>
+          <label for="origin-stop-select" class="section-label">
+            {t(prefs.lang, "fromStop")}
+          </label>
+          <button
+            type="button"
+            class="badge badge-reported"
+            style={{ padding: "5px 10px" }}
+            onClick={() => {
+              if (!("geolocation" in navigator)) {
+                setNearestMsg("GPS unavailable on this device.");
+                return;
+              }
+              setNearestMsg("Finding nearest stop…");
+              navigator.geolocation.getCurrentPosition(
+                (pos) => {
+                  const found = findNearestStop(pos.coords.latitude, pos.coords.longitude, STOPS);
+                  if (found) {
+                    onSetOrigin(found.stop.id);
+                    setNearestMsg(
+                      `${pickLoc(found.stop.name, prefs.lang)} · ${found.distanceM} m away`
+                    );
+                  }
+                },
+                () => setNearestMsg("Allow GPS permission to auto-detect your nearest stop."),
+                { enableHighAccuracy: true, timeout: 8000 }
+              );
+            }}
+          >
+            GPS Nearest
+          </button>
+        </div>
         <select
           id="origin-stop-select"
           class="input"
@@ -227,6 +258,11 @@ export function AskScreen({
             </option>
           ))}
         </select>
+        {nearestMsg && (
+          <p class="badge badge-verified" style={{ marginTop: "8px" }} role="status">
+            {nearestMsg}
+          </p>
+        )}
       </section>
 
       {/* Text Fallback */}
