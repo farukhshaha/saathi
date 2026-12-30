@@ -18,6 +18,7 @@ import {
   handleSearchPlace,
   handleTts,
   handleUnderstand,
+  handleUpdateGroupDestination,
   handleUpdateGroupLocation,
   patchShareEntry,
 } from "../../server/handlers";
@@ -139,22 +140,26 @@ export default async (req: Request): Promise<Response> => {
       return json(200, entry);
     }
     if (req.method === "POST" && path === "/api/group") {
-      return json(201, handleCreateGroup(await req.json()));
+      return json(201, await handleCreateGroup(await req.json()));
     }
     if (req.method === "POST" && path === "/api/group/join") {
-      const room = handleJoinGroup(await req.json());
-      return room ? json(200, room) : json(404, { error: "Group code not found" });
+      const room = await handleJoinGroup(await req.json());
+      return room ? json(200, room) : json(404, { error: "Group code not found or expired" });
     }
     if (req.method === "POST" && path === "/api/group/location") {
-      const room = handleUpdateGroupLocation(await req.json());
+      const room = await handleUpdateGroupLocation(await req.json());
       return room ? json(200, room) : json(404, { error: "Group or member not found" });
     }
+    if (req.method === "POST" && path === "/api/group/destination") {
+      const room = await handleUpdateGroupDestination(await req.json());
+      return room ? json(200, room) : json(404, { error: "Group not found or invalid destination" });
+    }
     if (req.method === "POST" && path === "/api/group/leave") {
-      return json(200, handleLeaveGroup(await req.json()) ?? { ok: true });
+      return json(200, (await handleLeaveGroup(await req.json())) ?? { ok: true });
     }
     if (req.method === "GET" && path === "/api/group") {
-      const room = handleGetGroup(url.searchParams.get("code") ?? "");
-      return room ? json(200, room) : json(404, { error: "Group code not found" });
+      const room = await handleGetGroup(url.searchParams.get("code") ?? "");
+      return room ? json(200, room) : json(404, { error: "Group code not found or expired" });
     }
     return json(404, { error: `API route not found: ${path}` });
   } catch (err) {

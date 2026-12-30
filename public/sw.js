@@ -1,5 +1,5 @@
 /* Saathi Service Worker — Cache-first app shell with background update notification */
-const CACHE_NAME = "saathi-shell-v15";
+const CACHE_NAME = "saathi-shell-v16";
 const PRECACHE_URLS = ["/", "/index.html", "/manifest.webmanifest", "/icons/icon.svg"];
 
 self.addEventListener("install", (event) => {

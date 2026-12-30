@@ -803,8 +803,34 @@ export function App() {
           defaultDestinationName={destLabel}
           defaultDestinationStopId={destination?.nearestStopId}
           userCoords={gpsCoords}
+          gpsAccuracyM={gpsAccuracyM}
+          gpsStatus={gpsStatus}
           familyPhone={prefs.familyPhone}
           initialJoinCode={joinGroupCode}
+          onRequestFreshGps={() => {
+            setUseLiveGps(true);
+            refreshLiveGps();
+          }}
+          onNavigateDestination={(name, lat, lng) => {
+            const targetStop =
+              lat !== null && lng !== null
+                ? findNearestStop(lat, lng, STOPS)?.stop.id ?? prefs.originStopId
+                : prefs.originStopId;
+            const sharedDest: Destination = {
+              id: "group-shared-dest",
+              name: { mr: name, hi: name, en: name },
+              nearestStopId: targetStop,
+              keywords: [],
+              provenance: "estimated",
+              source: "Group shared destination",
+              updatedAt: "2026-12-30",
+            };
+            setDestination(sharedDest);
+            setToolTrace([]);
+            setAiExplanation(null);
+            computeLocalRoutes(sharedDest);
+            go("choose");
+          }}
           onUpdatePhone={(familyPhone) => updatePrefs({ familyPhone })}
         />
       )}

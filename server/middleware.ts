@@ -19,6 +19,7 @@ import {
   handleSearchPlace,
   handleTts,
   handleUnderstand,
+  handleUpdateGroupDestination,
   handleUpdateGroupLocation,
   patchShareEntry,
 } from "./handlers";
@@ -267,13 +268,13 @@ export function createApiMiddleware() {
 
       if (req.method === "POST" && parsed.pathname === "/api/group") {
         const body = await readJsonBody(req, 16 * 1024);
-        sendJson(res, 201, handleCreateGroup(body as never));
+        sendJson(res, 201, await handleCreateGroup(body as never));
         return;
       }
 
       if (req.method === "POST" && parsed.pathname === "/api/group/join") {
         const body = await readJsonBody(req, 16 * 1024);
-        const room = handleJoinGroup(body as never);
+        const room = await handleJoinGroup(body as never);
         if (!room) {
           sendJson(res, 404, { error: "Group code not found or expired" });
           return;
@@ -284,7 +285,7 @@ export function createApiMiddleware() {
 
       if (req.method === "POST" && parsed.pathname === "/api/group/location") {
         const body = await readJsonBody(req, 16 * 1024);
-        const room = handleUpdateGroupLocation(body as never);
+        const room = await handleUpdateGroupLocation(body as never);
         if (!room) {
           sendJson(res, 404, { error: "Group or member not found" });
           return;
@@ -293,16 +294,27 @@ export function createApiMiddleware() {
         return;
       }
 
+      if (req.method === "POST" && parsed.pathname === "/api/group/destination") {
+        const body = await readJsonBody(req, 16 * 1024);
+        const room = await handleUpdateGroupDestination(body as never);
+        if (!room) {
+          sendJson(res, 404, { error: "Group not found or invalid destination" });
+          return;
+        }
+        sendJson(res, 200, room);
+        return;
+      }
+
       if (req.method === "POST" && parsed.pathname === "/api/group/leave") {
         const body = await readJsonBody(req, 16 * 1024);
-        const room = handleLeaveGroup(body as never);
+        const room = await handleLeaveGroup(body as never);
         sendJson(res, 200, room ?? { ok: true });
         return;
       }
 
       if (req.method === "GET" && parsed.pathname === "/api/group") {
         const code = parsed.searchParams.get("code") ?? "";
-        const room = handleGetGroup(code);
+        const room = await handleGetGroup(code);
         if (!room) {
           sendJson(res, 404, { error: "Group code not found or expired" });
           return;

@@ -194,6 +194,8 @@ export interface GroupRoomClient {
   destinationName: string;
   destinationLat: number | null;
   destinationLng: number | null;
+  destinationUpdatedBy?: string;
+  destinationUpdatedAt?: string;
   members: GroupMemberClient[];
   travelerCount: number;
   monitoringCount: number;
@@ -201,6 +203,14 @@ export interface GroupRoomClient {
   shareUrl: string;
   expiresAt: string;
   memberId?: string;
+}
+
+export async function searchPlaceApi(payload: {
+  query: string;
+  userLat?: number | null;
+  userLng?: number | null;
+}): Promise<{ ok: boolean; place: { name: string; lat: number; lng: number; address: string } | null }> {
+  return postJson("/api/search-place", payload, 7000);
 }
 
 export async function createGroupApi(payload: {
@@ -229,6 +239,8 @@ export async function joinGroupApi(payload: {
 export async function updateGroupLocationApi(payload: {
   code: string;
   memberId: string;
+  memberName?: string;
+  role?: "traveler" | "monitor";
   lat: number | null;
   lng: number | null;
   accuracy?: number | null;
@@ -239,6 +251,16 @@ export async function updateGroupLocationApi(payload: {
   } catch {
     return null;
   }
+}
+
+export async function updateGroupDestinationApi(payload: {
+  code: string;
+  destinationName: string;
+  destinationLat: number | null;
+  destinationLng: number | null;
+  updatedBy: string;
+}): Promise<GroupRoomClient> {
+  return postJson<GroupRoomClient>("/api/group/destination", payload, 8000);
 }
 
 export async function leaveGroupApi(code: string, memberId: string): Promise<void> {
@@ -274,6 +296,7 @@ export async function fetchApiStatus(): Promise<{
   geminiConfigured: boolean;
   models: { understand: string; vision: string; tts: string; live: string };
   cachedAudioCount: number;
+  groupStorage?: "netlify-blobs" | "local-file";
 } | null> {
   try {
     const res = await fetch("/api/status");

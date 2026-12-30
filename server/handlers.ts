@@ -9,22 +9,27 @@ import {
 } from "../src/lib/intercity";
 import type { BarrierKind, BarrierReport, Lang, RiderProfile, ToolTraceEntry } from "../src/types/transit";
 import {
-  createGroupRoom,
-  createShareRecord,
-  getAnalyticsSummary,
-  getGroupRoom,
-  getShareRecord,
-  joinGroupRoom,
-  leaveGroupRoom,
-  listReports,
-  recordFeedback,
-  updateGroupMemberLocation,
-  updateShareRecord,
-  upsertReport,
-  type FeedbackRecord,
+  createGroupRoomDb,
+  getGroupRoomDb,
+  getGroupStorageBackend,
+  joinGroupRoomDb,
+  leaveGroupRoomDb,
+  normalizeGroupCode,
+  updateGroupDestinationDb,
+  updateGroupMemberLocationDb,
   type GroupMember,
   type GroupRole,
   type GroupRoom,
+} from "./groupDb";
+import {
+  createShareRecord,
+  getAnalyticsSummary,
+  getShareRecord,
+  listReports,
+  recordFeedback,
+  updateShareRecord,
+  upsertReport,
+  type FeedbackRecord,
 } from "./store";
 
 // Small server-side LRU-style audio cache (key -> base64 WAV) so repeated phrases play instantly
@@ -81,6 +86,7 @@ export function getApiStatus() {
       live: "gemini-live-1",
     },
     cachedAudioCount: ttsCache.size,
+    groupStorage: getGroupStorageBackend(),
   };
 }
 
@@ -1199,6 +1205,8 @@ function serializeGroup(room: GroupRoom) {
     destinationName: room.destinationName,
     destinationLat: room.destinationLat,
     destinationLng: room.destinationLng,
+    destinationUpdatedBy: room.destinationUpdatedBy,
+    destinationUpdatedAt: room.destinationUpdatedAt,
     members: list,
     travelerCount: travelers.length,
     monitoringCount: monitors.length,
@@ -1208,7 +1216,7 @@ function serializeGroup(room: GroupRoom) {
   };
 }
 
-export function handleCreateGroup(body: {
+export async function handleCreateGroup(body: {
   name?: string;
   destinationName?: string;
   destinationLat?: number | null;
@@ -1232,7 +1240,7 @@ export function handleCreateGroup(body: {
     status: role === "monitor" ? "Monitoring group" : "On the way",
     updatedAt: new Date().toISOString(),
   };
-  const room = createGroupRoom({
+  const room = await createGroupRoomDb({
     code,
     name: String(body.name ?? "Saathi Group Trip").trim().slice(0, 60) || "Saathi Group Trip",
     destinationName: String(body.destinationName ?? "Shared Destination").trim().slice(0, 80),
@@ -1243,7 +1251,7 @@ export function handleCreateGroup(body: {
   return { ...serializeGroup(room), memberId };
 }
 
-export function handleJoinGroup(body: {
+export async function handleJoinGroup(body: {
   code?: string;
   memberId?: string;
   memberName?: string;
@@ -1251,11 +1259,11 @@ export function handleJoinGroup(body: {
   lat?: number | null;
   lng?: number | null;
 }) {
-  const code = String(body.code ?? "").trim().toUpperCase();
+  const code = normalizeGroupCode(body.code ?? "");
   if (!code) return null;
   const memberId = (body.memberId ?? crypto.randomUUID()).slice(0, 64);
   const role: GroupRole = body.role === "monitor" ? "monitor" : "traveler";
-  const room = joinGroupRoom(code, {
+  const room = await joinGroupRoomDb(code, {
     id: memberId,
     name: String(body.memberName ?? (role === "monitor" ? "Parent / Guardian" : "Traveler")).trim().slice(0, 40),
     role,
@@ -1268,35 +1276,58 @@ export function handleJoinGroup(body: {
   return room ? { ...serializeGroup(room), memberId } : null;
 }
 
-export function handleUpdateGroupLocation(body: {
+export async function handleUpdateGroupLocation(body: {
   code?: string;
   memberId?: string;
+  memberName?: string;
+  role?: GroupRole;
   lat?: number | null;
   lng?: number | null;
   accuracy?: number | null;
   status?: string;
 }) {
-  const code = String(body.code ?? "").trim().toUpperCase();
+  const code = normalizeGroupCode(body.code ?? "");
   const memberId = String(body.memberId ?? "").trim();
   if (!code || !memberId) return null;
-  const room = updateGroupMemberLocation(code, memberId, {
+  const room = await updateGroupMemberLocationDb(code, memberId, {
     lat: typeof body.lat === "number" ? body.lat : null,
     lng: typeof body.lng === "number" ? body.lng : null,
     accuracy: typeof body.accuracy === "number" ? body.accuracy : null,
     status: body.status ? String(body.status).slice(0, 80) : undefined,
+    memberName: body.memberName ? String(body.memberName).trim().slice(0, 40) : undefined,
+    role: body.role === "monitor" ? "monitor" : body.role === "traveler" ? "traveler" : undefined,
   });
   return room ? serializeGroup(room) : null;
 }
 
-export function handleLeaveGroup(body: { code?: string; memberId?: string }) {
-  const code = String(body.code ?? "").trim().toUpperCase();
-  const memberId = String(body.memberId ?? "").trim();
-  if (!code || !memberId) return null;
-  const room = leaveGroupRoom(code, memberId);
+export async function handleUpdateGroupDestination(body: {
+  code?: string;
+  destinationName?: string;
+  destinationLat?: number | null;
+  destinationLng?: number | null;
+  updatedBy?: string;
+}) {
+  const code = normalizeGroupCode(body.code ?? "");
+  const destinationName = String(body.destinationName ?? "").trim().slice(0, 100);
+  if (!code || !destinationName) return null;
+  const room = await updateGroupDestinationDb(code, {
+    destinationName,
+    destinationLat: typeof body.destinationLat === "number" ? body.destinationLat : null,
+    destinationLng: typeof body.destinationLng === "number" ? body.destinationLng : null,
+    updatedBy: String(body.updatedBy ?? "Group member").trim().slice(0, 40) || "Group member",
+  });
   return room ? serializeGroup(room) : null;
 }
 
-export function handleGetGroup(code: string) {
-  const room = getGroupRoom(code);
+export async function handleLeaveGroup(body: { code?: string; memberId?: string }) {
+  const code = normalizeGroupCode(body.code ?? "");
+  const memberId = String(body.memberId ?? "").trim();
+  if (!code || !memberId) return null;
+  const room = await leaveGroupRoomDb(code, memberId);
+  return room ? serializeGroup(room) : null;
+}
+
+export async function handleGetGroup(code: string) {
+  const room = await getGroupRoomDb(code);
   return room ? serializeGroup(room) : null;
 }
