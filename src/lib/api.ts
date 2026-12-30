@@ -177,6 +177,88 @@ export async function fetchAnalytics(): Promise<AnalyticsSummary | null> {
   }
 }
 
+export interface GroupMemberClient {
+  id: string;
+  name: string;
+  role: "traveler" | "monitor";
+  lat: number | null;
+  lng: number | null;
+  accuracy: number | null;
+  status: string;
+  updatedAt: string;
+}
+
+export interface GroupRoomClient {
+  code: string;
+  name: string;
+  destinationName: string;
+  destinationLat: number | null;
+  destinationLng: number | null;
+  members: GroupMemberClient[];
+  travelerCount: number;
+  monitoringCount: number;
+  monitorNames: string[];
+  shareUrl: string;
+  expiresAt: string;
+  memberId?: string;
+}
+
+export async function createGroupApi(payload: {
+  name: string;
+  destinationName: string;
+  destinationLat?: number | null;
+  destinationLng?: number | null;
+  memberName: string;
+  role: "traveler" | "monitor";
+  lat?: number | null;
+  lng?: number | null;
+}): Promise<GroupRoomClient> {
+  return postJson<GroupRoomClient>("/api/group", payload, 8000);
+}
+
+export async function joinGroupApi(payload: {
+  code: string;
+  memberName: string;
+  role: "traveler" | "monitor";
+  lat?: number | null;
+  lng?: number | null;
+}): Promise<GroupRoomClient> {
+  return postJson<GroupRoomClient>("/api/group/join", payload, 8000);
+}
+
+export async function updateGroupLocationApi(payload: {
+  code: string;
+  memberId: string;
+  lat: number | null;
+  lng: number | null;
+  accuracy?: number | null;
+  status?: string;
+}): Promise<GroupRoomClient | null> {
+  try {
+    return await postJson<GroupRoomClient>("/api/group/location", payload, 6000);
+  } catch {
+    return null;
+  }
+}
+
+export async function leaveGroupApi(code: string, memberId: string): Promise<void> {
+  try {
+    await postJson("/api/group/leave", { code, memberId }, 5000);
+  } catch {
+    // ignore
+  }
+}
+
+export async function fetchGroupApi(code: string): Promise<GroupRoomClient | null> {
+  try {
+    const res = await fetch(`/api/group?code=${encodeURIComponent(code)}`);
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
 export async function getLiveToken(payload: {
   lang: Lang;
   profile: RiderProfile;

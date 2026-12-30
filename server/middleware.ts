@@ -9,11 +9,16 @@ import {
   getReports,
   getShareEntry,
   handleCheckBus,
+  handleCreateGroup,
+  handleGetGroup,
+  handleJoinGroup,
+  handleLeaveGroup,
   handleListVoices,
   handleLiveToken,
   handleLocate,
   handleTts,
   handleUnderstand,
+  handleUpdateGroupLocation,
   patchShareEntry,
 } from "./handlers";
 import { checkRateLimit } from "./rateLimit";
@@ -248,6 +253,52 @@ export function createApiMiddleware() {
           return;
         }
         sendJson(res, 200, entry);
+        return;
+      }
+
+      if (req.method === "POST" && parsed.pathname === "/api/group") {
+        const body = await readJsonBody(req, 16 * 1024);
+        sendJson(res, 201, handleCreateGroup(body as never));
+        return;
+      }
+
+      if (req.method === "POST" && parsed.pathname === "/api/group/join") {
+        const body = await readJsonBody(req, 16 * 1024);
+        const room = handleJoinGroup(body as never);
+        if (!room) {
+          sendJson(res, 404, { error: "Group code not found or expired" });
+          return;
+        }
+        sendJson(res, 200, room);
+        return;
+      }
+
+      if (req.method === "POST" && parsed.pathname === "/api/group/location") {
+        const body = await readJsonBody(req, 16 * 1024);
+        const room = handleUpdateGroupLocation(body as never);
+        if (!room) {
+          sendJson(res, 404, { error: "Group or member not found" });
+          return;
+        }
+        sendJson(res, 200, room);
+        return;
+      }
+
+      if (req.method === "POST" && parsed.pathname === "/api/group/leave") {
+        const body = await readJsonBody(req, 16 * 1024);
+        const room = handleLeaveGroup(body as never);
+        sendJson(res, 200, room ?? { ok: true });
+        return;
+      }
+
+      if (req.method === "GET" && parsed.pathname === "/api/group") {
+        const code = parsed.searchParams.get("code") ?? "";
+        const room = handleGetGroup(code);
+        if (!room) {
+          sendJson(res, 404, { error: "Group code not found or expired" });
+          return;
+        }
+        sendJson(res, 200, room);
         return;
       }
 

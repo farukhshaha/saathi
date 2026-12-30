@@ -8,11 +8,16 @@ import {
   getReports,
   getShareEntry,
   handleCheckBus,
+  handleCreateGroup,
+  handleGetGroup,
+  handleJoinGroup,
+  handleLeaveGroup,
   handleListVoices,
   handleLiveToken,
   handleLocate,
   handleTts,
   handleUnderstand,
+  handleUpdateGroupLocation,
   patchShareEntry,
 } from "../../server/handlers";
 
@@ -128,6 +133,24 @@ export default async (req: Request): Promise<Response> => {
       const entry = getShareEntry(url.searchParams.get("token") ?? "");
       if (!entry) return json(404, { error: "Share link not found" });
       return json(200, entry);
+    }
+    if (req.method === "POST" && path === "/api/group") {
+      return json(201, handleCreateGroup(await req.json()));
+    }
+    if (req.method === "POST" && path === "/api/group/join") {
+      const room = handleJoinGroup(await req.json());
+      return room ? json(200, room) : json(404, { error: "Group code not found" });
+    }
+    if (req.method === "POST" && path === "/api/group/location") {
+      const room = handleUpdateGroupLocation(await req.json());
+      return room ? json(200, room) : json(404, { error: "Group or member not found" });
+    }
+    if (req.method === "POST" && path === "/api/group/leave") {
+      return json(200, handleLeaveGroup(await req.json()) ?? { ok: true });
+    }
+    if (req.method === "GET" && path === "/api/group") {
+      const room = handleGetGroup(url.searchParams.get("code") ?? "");
+      return room ? json(200, room) : json(404, { error: "Group code not found" });
     }
     return json(404, { error: `API route not found: ${path}` });
   } catch (err) {

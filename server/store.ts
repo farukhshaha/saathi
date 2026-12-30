@@ -21,11 +21,36 @@ export interface FeedbackRecord {
   createdAt: string;
 }
 
+export type GroupRole = "traveler" | "monitor";
+
+export interface GroupMember {
+  id: string;
+  name: string;
+  role: GroupRole;
+  lat: number | null;
+  lng: number | null;
+  accuracy: number | null;
+  status: string;
+  updatedAt: string;
+}
+
+export interface GroupRoom {
+  code: string;
+  name: string;
+  destinationName: string;
+  destinationLat: number | null;
+  destinationLng: number | null;
+  members: Record<string, GroupMember>;
+  createdAt: string;
+  expiresAt: string;
+}
+
 interface PersistedState {
   version: number;
   reports: BarrierReport[];
   feedback: FeedbackRecord[];
   shares: Record<string, ShareRecord>;
+  groups: Record<string, GroupRoom>;
 }
 
 const DATA_DIR =
@@ -43,10 +68,11 @@ function ensureLoaded(): PersistedState {
     if (fs.existsSync(STORE_PATH)) {
       const raw = JSON.parse(fs.readFileSync(STORE_PATH, "utf8")) as Partial<PersistedState>;
       state = {
-        version: 1,
+        version: 2,
         reports: Array.isArray(raw.reports) ? raw.reports : [...SAMPLE_BARRIERS],
         feedback: Array.isArray(raw.feedback) ? raw.feedback : [],
         shares: raw.shares && typeof raw.shares === "object" ? raw.shares : {},
+        groups: raw.groups && typeof raw.groups === "object" ? raw.groups : {},
       };
       pruneExpiredShares(state);
       return state;
@@ -55,10 +81,11 @@ function ensureLoaded(): PersistedState {
     console.warn("[saathi-store] Failed to load store.json, reseeding:", err);
   }
   state = {
-    version: 1,
+    version: 2,
     reports: [...SAMPLE_BARRIERS],
     feedback: [],
     shares: {},
+    groups: {},
   };
   persist();
   return state;
@@ -69,6 +96,11 @@ function pruneExpiredShares(s: PersistedState) {
   for (const [k, v] of Object.entries(s.shares)) {
     if (new Date(v.expiresAt).getTime() < now) {
       delete s.shares[k];
+    }
+  }
+  for (const [k, g] of Object.entries(s.groups)) {
+    if (new Date(g.expiresAt).getTime() < now) {
+      delete s.groups[k];
     }
   }
 }
@@ -185,5 +217,77 @@ export function getAnalyticsSummary() {
     byStop,
     ratings,
     activeShareCount: Object.keys(s.shares).length,
+    activeGroupCount: Object.keys(s.groups).length,
   };
+}
+
+export function createGroupRoom(args: {
+  code: string;
+  name: string;
+  destinationName: string;
+  destinationLat: number | null;
+  destinationLng: number | null;
+  creator: GroupMember;
+}): GroupRoom {
+  const s = ensureLoaded();
+  pruneExpiredShares(s);
+  const now = new Date();
+  const room: GroupRoom = {
+    code: args.code,
+    name: args.name,
+    destinationName: args.destinationName,
+    destinationLat: args.destinationLat,
+    destinationLng: args.destinationLng,
+    members: { [args.creator.id]: args.creator },
+    createdAt: now.toISOString(),
+    expiresAt: new Date(now.getTime() + SHARE_TTL_MS).toISOString(),
+  };
+  s.groups[args.code] = room;
+  persist();
+  return room;
+}
+
+export function joinGroupRoom(code: string, member: GroupMember): GroupRoom | null {
+  const s = ensureLoaded();
+  pruneExpiredShares(s);
+  const room = s.groups[code.toUpperCase()];
+  if (!room) return null;
+  room.members[member.id] = member;
+  persist();
+  return room;
+}
+
+export function updateGroupMemberLocation(
+  code: string,
+  memberId: string,
+  patch: { lat: number | null; lng: number | null; accuracy?: number | null; status?: string }
+): GroupRoom | null {
+  const s = ensureLoaded();
+  pruneExpiredShares(s);
+  const room = s.groups[code.toUpperCase()];
+  if (!room) return null;
+  const m = room.members[memberId];
+  if (!m) return null;
+  m.lat = patch.lat;
+  m.lng = patch.lng;
+  if (patch.accuracy !== undefined) m.accuracy = patch.accuracy;
+  if (patch.status !== undefined) m.status = patch.status;
+  m.updatedAt = new Date().toISOString();
+  persist();
+  return room;
+}
+
+export function leaveGroupRoom(code: string, memberId: string): GroupRoom | null {
+  const s = ensureLoaded();
+  const room = s.groups[code.toUpperCase()];
+  if (!room) return null;
+  delete room.members[memberId];
+  persist();
+  return room;
+}
+
+export function getGroupRoom(code: string): GroupRoom | null {
+  const s = ensureLoaded();
+  pruneExpiredShares(s);
+  return s.groups[code.toUpperCase()] ?? null;
 }

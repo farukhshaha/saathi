@@ -44,7 +44,8 @@ import { ChooseScreen } from "./screens/ChooseScreen";
 import { GoScreen } from "./screens/GoScreen";
 import { DriverCardScreen } from "./screens/DriverCardScreen";
 import { ArrivedScreen } from "./screens/ArrivedScreen";
-import { FamilyScreen, MoreScreen, SavedScreen } from "./screens/SavedFamilyMore";
+import { GroupScreen } from "./screens/GroupScreen";
+import { MoreScreen, SavedScreen } from "./screens/SavedFamilyMore";
 
 const CameraScreen = lazy(() => import("./screens/CameraScreen"));
 
@@ -101,6 +102,7 @@ export function App() {
   const [barriers, setBarriers] = useState<BarrierReport[]>(SAMPLE_BARRIERS);
   const [pendingReports, setPendingReports] = useState<BarrierReport[]>([]);
   const [savedTrips, setSavedTrips] = useState<SavedTrip[]>([]);
+  const [joinGroupCode, setJoinGroupCode] = useState<string | null>(null);
   const [activeShareToken, setActiveShareToken] = useState<string | null>(() => {
     try {
       return localStorage.getItem("saathi-share-token");
@@ -274,6 +276,11 @@ export function App() {
     if (qrDest && DEST_BY_ID[qrDest]) {
       setDestination(DEST_BY_ID[qrDest]!);
       setScreen("confirm");
+    }
+    const groupCodeParam = params.get("group");
+    if (groupCodeParam) {
+      setJoinGroupCode(groupCodeParam.toUpperCase());
+      setScreen("family");
     }
 
     const shareToken = params.get("share");
@@ -789,25 +796,13 @@ export function App() {
       )}
 
       {screen === "family" && (
-        <FamilyScreen
-          prefs={prefs}
-          activeOption={activeOption}
-          destinationName={destLabel}
-          currentStep={
-            activeOption?.steps[stepIndex]
-              ? pickLoc(activeOption.steps[stepIndex]!.instruction, prefs.lang)
-              : "Preparing trip"
-          }
-          arrived={arrived}
-          activeShareToken={activeShareToken}
-          onShareCreated={(tok) => {
-            setActiveShareToken(tok);
-            try {
-              localStorage.setItem("saathi-share-token", tok);
-            } catch {
-              // ignore
-            }
-          }}
+        <GroupScreen
+          lang={prefs.lang}
+          defaultDestinationName={destLabel}
+          defaultDestinationStopId={destination?.nearestStopId}
+          userCoords={gpsCoords}
+          familyPhone={prefs.familyPhone}
+          initialJoinCode={joinGroupCode}
           onUpdatePhone={(familyPhone) => updatePrefs({ familyPhone })}
         />
       )}

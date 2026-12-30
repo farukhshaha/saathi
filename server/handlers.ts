@@ -9,14 +9,22 @@ import {
 } from "../src/lib/intercity";
 import type { BarrierKind, BarrierReport, Lang, RiderProfile, ToolTraceEntry } from "../src/types/transit";
 import {
+  createGroupRoom,
   createShareRecord,
   getAnalyticsSummary,
+  getGroupRoom,
   getShareRecord,
+  joinGroupRoom,
+  leaveGroupRoom,
   listReports,
   recordFeedback,
+  updateGroupMemberLocation,
   updateShareRecord,
   upsertReport,
   type FeedbackRecord,
+  type GroupMember,
+  type GroupRole,
+  type GroupRoom,
 } from "./store";
 
 // Small server-side LRU-style audio cache (key -> base64 WAV) so repeated phrases play instantly
@@ -845,4 +853,116 @@ export function patchShareEntry(
 
 export function getShareEntry(token: string) {
   return getShareRecord(token);
+}
+
+function serializeGroup(room: GroupRoom) {
+  const list = Object.values(room.members);
+  const monitors = list.filter((m) => m.role === "monitor");
+  const travelers = list.filter((m) => m.role === "traveler");
+  return {
+    code: room.code,
+    name: room.name,
+    destinationName: room.destinationName,
+    destinationLat: room.destinationLat,
+    destinationLng: room.destinationLng,
+    members: list,
+    travelerCount: travelers.length,
+    monitoringCount: monitors.length,
+    monitorNames: monitors.map((m) => m.name),
+    shareUrl: `/?group=${room.code}`,
+    expiresAt: room.expiresAt,
+  };
+}
+
+export function handleCreateGroup(body: {
+  name?: string;
+  destinationName?: string;
+  destinationLat?: number | null;
+  destinationLng?: number | null;
+  memberId?: string;
+  memberName?: string;
+  role?: GroupRole;
+  lat?: number | null;
+  lng?: number | null;
+}) {
+  const code = crypto.randomBytes(3).toString("hex").toUpperCase();
+  const memberId = (body.memberId ?? crypto.randomUUID()).slice(0, 64);
+  const role: GroupRole = body.role === "monitor" ? "monitor" : "traveler";
+  const creator: GroupMember = {
+    id: memberId,
+    name: String(body.memberName ?? "Organizer").trim().slice(0, 40) || "Organizer",
+    role,
+    lat: typeof body.lat === "number" ? body.lat : null,
+    lng: typeof body.lng === "number" ? body.lng : null,
+    accuracy: null,
+    status: role === "monitor" ? "Monitoring group" : "On the way",
+    updatedAt: new Date().toISOString(),
+  };
+  const room = createGroupRoom({
+    code,
+    name: String(body.name ?? "Saathi Group Trip").trim().slice(0, 60) || "Saathi Group Trip",
+    destinationName: String(body.destinationName ?? "Shared Destination").trim().slice(0, 80),
+    destinationLat: typeof body.destinationLat === "number" ? body.destinationLat : null,
+    destinationLng: typeof body.destinationLng === "number" ? body.destinationLng : null,
+    creator,
+  });
+  return { ...serializeGroup(room), memberId };
+}
+
+export function handleJoinGroup(body: {
+  code?: string;
+  memberId?: string;
+  memberName?: string;
+  role?: GroupRole;
+  lat?: number | null;
+  lng?: number | null;
+}) {
+  const code = String(body.code ?? "").trim().toUpperCase();
+  if (!code) return null;
+  const memberId = (body.memberId ?? crypto.randomUUID()).slice(0, 64);
+  const role: GroupRole = body.role === "monitor" ? "monitor" : "traveler";
+  const room = joinGroupRoom(code, {
+    id: memberId,
+    name: String(body.memberName ?? (role === "monitor" ? "Parent / Guardian" : "Traveler")).trim().slice(0, 40),
+    role,
+    lat: typeof body.lat === "number" ? body.lat : null,
+    lng: typeof body.lng === "number" ? body.lng : null,
+    accuracy: null,
+    status: role === "monitor" ? "Monitoring group" : "Joined trip",
+    updatedAt: new Date().toISOString(),
+  });
+  return room ? { ...serializeGroup(room), memberId } : null;
+}
+
+export function handleUpdateGroupLocation(body: {
+  code?: string;
+  memberId?: string;
+  lat?: number | null;
+  lng?: number | null;
+  accuracy?: number | null;
+  status?: string;
+}) {
+  const code = String(body.code ?? "").trim().toUpperCase();
+  const memberId = String(body.memberId ?? "").trim();
+  if (!code || !memberId) return null;
+  const room = updateGroupMemberLocation(code, memberId, {
+    lat: typeof body.lat === "number" ? body.lat : null,
+    lng: typeof body.lng === "number" ? body.lng : null,
+    accuracy: typeof body.accuracy === "number" ? body.accuracy : null,
+    status: body.status ? String(body.status).slice(0, 80) : undefined,
+  });
+  return room ? serializeGroup(room) : null;
+}
+
+export function handleLeaveGroup(body: { code?: string; memberId?: string }) {
+  const code = String(body.code ?? "").trim().toUpperCase();
+  const memberId = String(body.memberId ?? "").trim();
+  if (!code || !memberId) return null;
+  const room = leaveGroupRoom(code, memberId);
+  return room ? serializeGroup(room) : null;
+}
+
+export function handleGetGroup(code: string) {
+  const room = getGroupRoom(code);
+  return room ? serializeGroup(room) : null;
 }
