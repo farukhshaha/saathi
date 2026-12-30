@@ -168,11 +168,11 @@ export function App() {
       }
     }
 
-    // Instant Google Maps-style auto-reroute when moved >= 100m during Choose/Go
+    // Auto-reroute on Choose screen only — on Go screen, STAY locked on the current step until user arrives!
     if (prev && movedM >= 100 && nearest) {
       const curScreen = screenRef.current;
       const curDest = destRef.current;
-      if ((curScreen === "choose" || curScreen === "go") && curDest) {
+      if (curScreen === "choose" && curDest) {
         const isIntercity = curDest.id.startsWith("city-");
         if (isIntercity) {
           const city = matchIntercityTarget(curDest.id.replace(/^city-/, ""));
@@ -184,30 +184,22 @@ export function App() {
               userLat: lat,
               userLng: lng,
             });
-            setOptions(updated);
-            if (curScreen === "go" && updated[0]) {
-              setActiveOption(updated[0]);
-              setStepIndex(0);
+                setOptions(updated);
+                setRerouteBanner(`Rerouted from your new location (${movedM} m moved)`);
+                setTimeout(() => setRerouteBanner(null), 5000);
+              }
+            } else {
+              const reranked = findAndRankRoutes({
+                originStopId: nearest.stop.id,
+                destinationStopId: curDest.nearestStopId,
+                profile: prefsRef.current.profile,
+                maxWalkMeters: prefsRef.current.maxWalkMeters,
+                barriers: barriersRef.current,
+              });
+              setOptions(reranked);
+              setRerouteBanner(`Rerouted from ${nearest.stop.name.en} (${movedM} m moved)`);
+              setTimeout(() => setRerouteBanner(null), 5000);
             }
-            setRerouteBanner(`Rerouted from your new location (${movedM} m moved)`);
-            setTimeout(() => setRerouteBanner(null), 5000);
-          }
-        } else {
-          const reranked = findAndRankRoutes({
-            originStopId: nearest.stop.id,
-            destinationStopId: curDest.nearestStopId,
-            profile: prefsRef.current.profile,
-            maxWalkMeters: prefsRef.current.maxWalkMeters,
-            barriers: barriersRef.current,
-          });
-          setOptions(reranked);
-          if (curScreen === "go" && reranked[0]) {
-            setActiveOption(reranked[0]);
-            setStepIndex(0);
-          }
-          setRerouteBanner(`Rerouted from ${nearest.stop.name.en} (${movedM} m moved)`);
-          setTimeout(() => setRerouteBanner(null), 5000);
-        }
       }
     }
   };
@@ -699,6 +691,7 @@ export function App() {
         <GoScreen
           option={activeOption}
           stepIndex={stepIndex}
+          userCoords={gpsCoords}
           lang={prefs.lang}
           voiceEnabled={prefs.voiceEnabled}
           preferredVoice={prefs.preferredVoice}

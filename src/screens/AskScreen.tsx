@@ -2,7 +2,12 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { DESTINATIONS, DEST_BY_ID, STOPS } from "../data";
 import { pickLoc, t } from "../i18n";
 import { getLiveToken, type LocateResponse } from "../lib/api";
-import { recordAudioClip, vibrate } from "../lib/speech";
+import {
+  isLiveSpeechSupported,
+  recordAudioClip,
+  startLiveSpeechRecognition,
+  vibrate,
+} from "../lib/speech";
 import type { Destination, Lang, UserPrefs } from "../types/transit";
 import { IconFamily, IconHome, IconHospital, IconMic, IconPhone } from "../components/Icons";
 
@@ -49,16 +54,19 @@ export function AskScreen({
 }) {
   const [text, setText] = useState("");
   const [recording, setRecording] = useState(false);
+  const [liveHeard, setLiveHeard] = useState<string>("");
   const [micError, setMicError] = useState<string | null>(null);
   const [showManualStop, setShowManualStop] = useState(false);
   const [liveState, setLiveState] = useState<"idle" | "connecting" | "live" | "error">("idle");
   const [liveNote, setLiveNote] = useState<string | null>(null);
   const recorderRef = useRef<Awaited<ReturnType<typeof recordAudioClip>> | null>(null);
+  const speechRecRef = useRef<{ stop: () => void } | null>(null);
   const liveCleanupRef = useRef<(() => void) | null>(null);
   const audioElRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
     return () => {
+      speechRecRef.current?.stop();
       recorderRef.current?.cancel();
       liveCleanupRef.current?.();
     };
@@ -66,17 +74,75 @@ export function AskScreen({
 
   const toggleMic = async () => {
     setMicError(null);
-    if (recording && recorderRef.current) {
+    setLiveHeard("");
+
+    // Stop active listening
+    if (recording) {
       setRecording(false);
-      const clip = await recorderRef.current.stop();
-      recorderRef.current = null;
-      if (clip) {
-        vibrate(50);
-        onSubmitQuery({ audioBase64: clip.base64, audioMimeType: clip.mimeType });
+      if (speechRecRef.current) {
+        speechRecRef.current.stop();
+        speechRecRef.current = null;
+        return;
+      }
+      if (recorderRef.current) {
+        const clip = await recorderRef.current.stop();
+        recorderRef.current = null;
+        if (clip) {
+          vibrate(50);
+          onSubmitQuery({ audioBase64: clip.base64, audioMimeType: clip.mimeType });
+        }
       }
       return;
     }
 
+    // 1. Prefer instant browser SpeechRecognition (shows words LIVE as you speak + works even fast offline/low latency!)
+    if (isLiveSpeechSupported()) {
+      const handle = startLiveSpeechRecognition({
+        lang: prefs.lang,
+        onInterim: (heard) => setLiveHeard(heard),
+        onFinal: (heard) => {
+          setRecording(false);
+          speechRecRef.current = null;
+          setLiveHeard(heard);
+          setText(heard);
+          vibrate(60);
+          onSubmitQuery({ text: heard });
+        },
+        onError: (code) => {
+          setRecording(false);
+          speechRecRef.current = null;
+          if (code === "not-allowed") {
+            setMicError(
+              prefs.lang === "mr"
+                ? "मायक्रोफोन परवानगी नाही. ब्राउझर सेटिंगमध्ये Allow करा."
+                : prefs.lang === "hi"
+                  ? "माइक्रोफ़ोन अनुमति नहीं मिली। ब्राउज़र सेटिंग में Allow करें।"
+                  : "Microphone permission blocked — please allow mic access in browser settings."
+            );
+          } else if (code === "no-speech") {
+            setMicError(
+              prefs.lang === "mr"
+                ? "आवाज ऐकू आला नाही. थोडे मोठे व स्पष्ट बोला."
+                : prefs.lang === "hi"
+                  ? "आवाज़ नहीं सुनी। कृपया थोड़ा साफ़ और पास से बोलें।"
+                  : "Did not catch speech — please speak clearly closer to the mic and try again."
+            );
+          }
+        },
+        onEnd: () => {
+          setRecording(false);
+          speechRecRef.current = null;
+        },
+      });
+      if (handle) {
+        speechRecRef.current = handle;
+        setRecording(true);
+        vibrate(40);
+        return;
+      }
+    }
+
+    // 2. Fallback: MediaRecorder -> Gemini 3.8 Flash / 3.1 Flash-Lite audio understanding
     try {
       const rec = await recordAudioClip();
       recorderRef.current = rec;
@@ -233,7 +299,9 @@ export function AskScreen({
           {busy
             ? t(prefs.lang, "micProcessing")
             : recording
-              ? t(prefs.lang, "micListening")
+              ? liveHeard
+                ? `“${liveHeard}”`
+                : t(prefs.lang, "micListening")
               : t(prefs.lang, "micTap")}
         </p>
         <p class="muted" style={{ fontSize: "0.86rem" }}>

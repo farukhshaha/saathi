@@ -188,6 +188,115 @@ export function vibrate(pattern: number | number[] = 80): void {
   }
 }
 
+export function isLiveSpeechSupported(): boolean {
+  if (typeof window === "undefined") return false;
+  const w = window as unknown as {
+    SpeechRecognition?: unknown;
+    webkitSpeechRecognition?: unknown;
+  };
+  return Boolean(w.SpeechRecognition || w.webkitSpeechRecognition);
+}
+
+/**
+ * Starts real-time browser speech recognition (Marathi mr-IN, Hindi hi-IN, English en-IN)
+ * so the user sees their spoken words IMMEDIATELY and submits automatically when done.
+ */
+export function startLiveSpeechRecognition(args: {
+  lang: Lang;
+  onInterim: (text: string) => void;
+  onFinal: (text: string) => void;
+  onError: (msg: string) => void;
+  onEnd: () => void;
+}): { stop: () => void } | null {
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as {
+    SpeechRecognition?: new () => {
+      lang: string;
+      interimResults: boolean;
+      maxAlternatives: number;
+      continuous: boolean;
+      onresult: ((ev: { results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
+      onerror: ((ev: { error: string }) => void) | null;
+      onend: (() => void) | null;
+      start: () => void;
+      stop: () => void;
+    };
+    webkitSpeechRecognition?: new () => {
+      lang: string;
+      interimResults: boolean;
+      maxAlternatives: number;
+      continuous: boolean;
+      onresult: ((ev: { results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
+      onerror: ((ev: { error: string }) => void) | null;
+      onend: (() => void) | null;
+      start: () => void;
+      stop: () => void;
+    };
+  };
+  const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
+  if (!Ctor) return null;
+
+  const rec = new Ctor();
+  rec.lang = LANG_LOCALE[args.lang];
+  rec.interimResults = true;
+  rec.maxAlternatives = 1;
+  rec.continuous = false;
+
+  let gotFinal = false;
+  let latestText = "";
+
+  rec.onresult = (ev) => {
+    let combined = "";
+    let hasFinal = false;
+    for (let i = 0; i < ev.results.length; i++) {
+      const r = ev.results[i];
+      if (!r) continue;
+      combined += r[0]?.transcript ?? "";
+      if (r.isFinal) hasFinal = true;
+    }
+    latestText = combined.trim();
+    if (hasFinal && latestText) {
+      gotFinal = true;
+      args.onFinal(latestText);
+    } else if (latestText) {
+      args.onInterim(latestText);
+    }
+  };
+
+  rec.onerror = (ev) => {
+    if (ev.error === "no-speech") {
+      args.onError("no-speech");
+    } else if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
+      args.onError("not-allowed");
+    } else {
+      args.onError(ev.error || "speech-error");
+    }
+  };
+
+  rec.onend = () => {
+    if (!gotFinal && latestText) {
+      gotFinal = true;
+      args.onFinal(latestText);
+    }
+    args.onEnd();
+  };
+
+  try {
+    rec.start();
+    return {
+      stop: () => {
+        try {
+          rec.stop();
+        } catch {
+          // ignore
+        }
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function recordAudioClip(): Promise<{
   stop: () => Promise<{ base64: string; mimeType: string } | null>;
   cancel: () => void;
