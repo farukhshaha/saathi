@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { DESTINATIONS, DEST_BY_ID, STOPS } from "../data";
 import { pickLoc, t } from "../i18n";
 import { getLiveToken, type LocateResponse } from "../lib/api";
-import { recordAudioClip, speak, vibrate } from "../lib/speech";
+import { recordAudioClip, vibrate } from "../lib/speech";
 import type { Destination, Lang, UserPrefs } from "../types/transit";
 import { IconFamily, IconHome, IconHospital, IconMic, IconPhone } from "../components/Icons";
 
@@ -15,7 +15,10 @@ export function AskScreen({
   userLocation,
   useLiveGps,
   gpsStatus,
+  gpsAccuracyM,
+  gpsCoords,
   gpsUpdatedAt,
+  onLockExactGps,
   onUseLiveGps,
   onManualOrigin,
   onSetLang,
@@ -32,7 +35,10 @@ export function AskScreen({
   userLocation: LocateResponse | null;
   useLiveGps: boolean;
   gpsStatus: "checking" | "live" | "manual" | "denied";
+  gpsAccuracyM: number | null;
+  gpsCoords: { lat: number; lng: number } | null;
   gpsUpdatedAt: number | null;
+  onLockExactGps: () => void;
   onUseLiveGps: () => void;
   onManualOrigin: (stopId: string) => void;
   onSetLang: (lang: Lang) => void;
@@ -105,6 +111,9 @@ export function AskScreen({
     setLiveNote(null);
     let mediaStream: MediaStream | null = null;
     try {
+      // Unlock audio playback on mobile Safari/Chrome inside the tap gesture
+      audioElRef.current?.play().catch(() => {});
+
       const { interactionId, authToken } = await getLiveToken({
         lang: prefs.lang,
         profile: prefs.profile,
@@ -123,7 +132,11 @@ export function AskScreen({
           id: string,
           opts: { transport: unknown; api_version: string },
           cfg: { timeout_ms: number }
-        ) => Promise<{ close?: () => void; detach?: () => void }>;
+        ) => Promise<{
+          close?: () => void;
+          detach?: () => void;
+          receive?: () => AsyncIterable<{ event_type?: string; error?: { message?: string } }>;
+        }>;
       }).connect(interactionId, { transport, api_version: "v1beta" }, { timeout_ms: 25000 });
 
       liveCleanupRef.current = () => {
@@ -135,22 +148,34 @@ export function AskScreen({
         mediaStream?.getTracks().forEach((tr) => tr.stop());
       };
       setLiveState("live");
-      speak(
-        prefs.lang === "mr"
-          ? "लाईव्ह कॉल सुरू झाला. तुम्हाला कुठे जायचे आहे?"
-          : prefs.lang === "hi"
-            ? "लाइव कॉल शुरू हुई। आप कहाँ जाना चाहते हैं?"
-            : "Live call connected. Where would you like to go?",
-        prefs.lang,
-        false
-      );
+      setLiveNote("Connected to Gemini Live 1 — speak naturally now.");
+
+      // Pump live event stream so errors or reconnection events never silently fail
+      if (session.receive) {
+        void (async () => {
+          try {
+            for await (const ev of session.receive!()) {
+              if (ev.event_type === "error") {
+                setLiveNote(`Live error: ${ev.error?.message ?? "connection issue"}`);
+              } else if (ev.event_type === "interaction.requires_reconnection") {
+                setLiveNote("Reconnecting Gemini Live session…");
+              }
+            }
+          } catch {
+            // session ended normally
+          }
+        })();
+      }
     } catch (err) {
       mediaStream?.getTracks().forEach((tr) => tr.stop());
       setLiveState("error");
+      const msg = err instanceof Error ? err.message : String(err);
       setLiveNote(
-        err instanceof Error && err.message.includes("not configured")
-          ? "Add GEMINI_API_KEY in .env to enable Gemini Live 1 WebRTC call."
-          : "Live call unavailable right now — use the mic button or shortcuts above."
+        msg.includes("not configured") || msg.includes("HTTP 500")
+          ? "Gemini Live needs GEMINI_API_KEY set in Netlify (Functions scope) + Clear cache & redeploy."
+          : msg.includes("Permission") || msg.includes("NotAllowed")
+            ? "Microphone permission denied — allow mic access in browser settings."
+            : `Live call failed: ${msg}`
       );
     }
   };
@@ -265,10 +290,30 @@ export function AskScreen({
         </div>
 
         {useLiveGps && gpsUpdatedAt && (
-          <p class="muted" style={{ fontSize: "0.74rem", marginTop: "6px" }}>
-            {userLocation?.nearestStop
-              ? `Nearest stop: ${pickLoc(userLocation.nearestStop.name, prefs.lang)} (${userLocation.nearestStop.distanceM} m, ${userLocation.nearestStop.direction})`
-              : "Auto-reroutes if you move > 120 m"}
+          <div class="wrap-row" style={{ marginTop: "6px", alignItems: "center", gap: "6px" }}>
+            {gpsAccuracyM !== null && (
+              <span class={`badge ${gpsAccuracyM <= 60 ? "badge-verified" : "badge-estimated"} tabular`}>
+                {gpsAccuracyM <= 60 ? `±${gpsAccuracyM} m (High GPS)` : `±${gpsAccuracyM} m (Approx — Wi-Fi/IP)`}
+              </span>
+            )}
+            {gpsCoords && (
+              <span class="muted tabular" style={{ fontSize: "0.72rem", fontFamily: "ui-monospace, monospace" }}>
+                {gpsCoords.lat.toFixed(5)}, {gpsCoords.lng.toFixed(5)}
+              </span>
+            )}
+            <button
+              type="button"
+              class="pill-btn"
+              style={{ minHeight: "30px", padding: "2px 8px", fontSize: "0.72rem" }}
+              onClick={onLockExactGps}
+            >
+              Lock Exact GPS
+            </button>
+          </div>
+        )}
+        {useLiveGps && gpsAccuracyM !== null && gpsAccuracyM > 150 && (
+          <p class="muted" style={{ fontSize: "0.74rem", marginTop: "4px", color: "var(--warn)" }}>
+            Low accuracy (±{gpsAccuracyM} m): laptops use Wi-Fi/IP (can be km off). On a phone, turn ON Precise Location &amp; step near a window/outdoors, or tap Wrong? Change.
           </p>
         )}
 
@@ -396,7 +441,11 @@ export function AskScreen({
       {/* Optional Phase 5: Gemini Live 1 WebRTC */}
       {online && (
         <section class="card" style={{ padding: "12px 14px" }}>
-          <audio ref={audioElRef} autoplay style={{ display: "none" }} />
+          <audio
+            ref={audioElRef}
+            autoplay
+            style={{ position: "fixed", width: 0, height: 0, opacity: 0, pointerEvents: "none" }}
+          />
           <button
             type="button"
             class={`btn btn-block ${liveState === "live" ? "btn-danger" : ""}`}

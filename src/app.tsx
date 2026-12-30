@@ -75,9 +75,11 @@ export function App() {
   const [userLocation, setUserLocation] = useState<LocateResponse | null>(null);
   const [useLiveGps, setUseLiveGps] = useState(true);
   const [gpsStatus, setGpsStatus] = useState<"checking" | "live" | "manual" | "denied">("checking");
+  const [gpsAccuracyM, setGpsAccuracyM] = useState<number | null>(null);
+  const [gpsCoords, setGpsCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [gpsUpdatedAt, setGpsUpdatedAt] = useState<number | null>(null);
   const [rerouteBanner, setRerouteBanner] = useState<string | null>(null);
-  const lastCoordsRef = useRef<{ lat: number; lng: number } | null>(null);
+  const lastCoordsRef = useRef<{ lat: number; lng: number; accuracy: number } | null>(null);
   const useLiveGpsRef = useRef(true);
   const screenRef = useRef<Screen>("ask");
   const destRef = useRef<Destination | null>(null);
@@ -132,88 +134,98 @@ export function App() {
     barriersRef.current = barriers;
   }, [useLiveGps, screen, destination, activeOption, prefs, barriers]);
 
-  // Automatic 15-second live GPS check + instant Google Maps-style auto-reroute
-  const refreshLiveGps = async () => {
+  // Process a GPS fix with accuracy gating so coarse Wi-Fi/IP fixes never overwrite sharp GPS!
+  const applyGpsFix = async (lat: number, lng: number, accuracy: number) => {
+    if (!useLiveGpsRef.current) return;
+    const prev = lastCoordsRef.current;
+    // Reject noticeably worse coarse jumps (> 250m) if we already have a sharp fix (< 80m)
+    if (prev && prev.accuracy < 80 && accuracy > 250) {
+      return;
+    }
+    const movedM = prev ? Math.round(haversineMeters(prev.lat, prev.lng, lat, lng)) : 9999;
+    const accuracyImproved = !prev || accuracy < prev.accuracy * 0.7;
+    lastCoordsRef.current = { lat, lng, accuracy };
+    setGpsCoords({ lat, lng });
+    setGpsAccuracyM(Math.round(accuracy));
+    setGpsStatus("live");
+    setGpsUpdatedAt(Date.now());
+
+    const nearest = findNearestStop(lat, lng, STOPS);
+    const prevOrigin = prefsRef.current.originStopId;
+    if (nearest && nearest.stop.id !== prevOrigin) {
+      setPrefs((p) => ({ ...p, originStopId: nearest.stop.id }));
+    }
+
+    // Reverse-geocode on first fix, sharper accuracy lock, or after moving >= 80m
+    if (!prev || accuracyImproved || movedM >= 80) {
+      try {
+        const loc = await locateUser({ lat, lng, lang: prefsRef.current.lang });
+        if (loc.ok && useLiveGpsRef.current) {
+          setUserLocation(loc);
+        }
+      } catch {
+        // keep local GPS coordinates even when offline
+      }
+    }
+
+    // Instant Google Maps-style auto-reroute when moved >= 100m during Choose/Go
+    if (prev && movedM >= 100 && nearest) {
+      const curScreen = screenRef.current;
+      const curDest = destRef.current;
+      if ((curScreen === "choose" || curScreen === "go") && curDest) {
+        const isIntercity = curDest.id.startsWith("city-");
+        if (isIntercity) {
+          const city = matchIntercityTarget(curDest.id.replace(/^city-/, ""));
+          if (city) {
+            const updated = buildIntercityJourneyOptions({
+              city,
+              placeLabel: userLocation?.placeLabel ?? "your new location",
+              originStopId: nearest.stop.id,
+              userLat: lat,
+              userLng: lng,
+            });
+            setOptions(updated);
+            if (curScreen === "go" && updated[0]) {
+              setActiveOption(updated[0]);
+              setStepIndex(0);
+            }
+            setRerouteBanner(`Rerouted from your new location (${movedM} m moved)`);
+            setTimeout(() => setRerouteBanner(null), 5000);
+          }
+        } else {
+          const reranked = findAndRankRoutes({
+            originStopId: nearest.stop.id,
+            destinationStopId: curDest.nearestStopId,
+            profile: prefsRef.current.profile,
+            maxWalkMeters: prefsRef.current.maxWalkMeters,
+            barriers: barriersRef.current,
+          });
+          setOptions(reranked);
+          if (curScreen === "go" && reranked[0]) {
+            setActiveOption(reranked[0]);
+            setStepIndex(0);
+          }
+          setRerouteBanner(`Rerouted from ${nearest.stop.name.en} (${movedM} m moved)`);
+          setTimeout(() => setRerouteBanner(null), 5000);
+        }
+      }
+    }
+  };
+
+  // Fresh high-accuracy GPS poll (maximumAge: 0 refuses stale cached browser fixes!)
+  const refreshLiveGps = () => {
     if (!useLiveGpsRef.current || typeof navigator === "undefined" || !("geolocation" in navigator)) {
       return;
     }
     if (document.visibilityState === "hidden") return;
     navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        if (!useLiveGpsRef.current) return;
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
-        const prev = lastCoordsRef.current;
-        const movedM = prev ? Math.round(haversineMeters(prev.lat, prev.lng, lat, lng)) : 9999;
-        lastCoordsRef.current = { lat, lng };
-        setGpsStatus("live");
-        setGpsUpdatedAt(Date.now());
-
-        const nearest = findNearestStop(lat, lng, STOPS);
-        const prevOrigin = prefsRef.current.originStopId;
-        if (nearest && nearest.stop.id !== prevOrigin) {
-          setPrefs((p) => ({ ...p, originStopId: nearest.stop.id }));
-        }
-
-        // Reverse-geocode on first fix or after moving > 120m (saves battery & rate limits)
-        if (!prev || movedM >= 120) {
-          try {
-            const loc = await locateUser({ lat, lng, lang: prefsRef.current.lang });
-            if (loc.ok && useLiveGpsRef.current) {
-              setUserLocation(loc);
-            }
-          } catch {
-            // keep local GPS coordinates even when offline
-          }
-        }
-
-        // Instant Google Maps-style auto-reroute when moved > 120m during Choose/Go!
-        if (prev && movedM >= 120 && nearest) {
-          const curScreen = screenRef.current;
-          const curDest = destRef.current;
-          if ((curScreen === "choose" || curScreen === "go") && curDest) {
-            const isIntercity = curDest.id.startsWith("city-");
-            if (isIntercity) {
-              const city = matchIntercityTarget(curDest.id.replace(/^city-/, ""));
-              if (city) {
-                const updated = buildIntercityJourneyOptions({
-                  city,
-                  placeLabel: userLocation?.placeLabel ?? "your new location",
-                  originStopId: nearest.stop.id,
-                  userLat: lat,
-                  userLng: lng,
-                });
-                setOptions(updated);
-                if (curScreen === "go" && updated[0]) {
-                  setActiveOption(updated[0]);
-                  setStepIndex(0);
-                }
-                setRerouteBanner(`Rerouted from your new location (${movedM} m moved)`);
-                setTimeout(() => setRerouteBanner(null), 5000);
-              }
-            } else {
-              const reranked = findAndRankRoutes({
-                originStopId: nearest.stop.id,
-                destinationStopId: curDest.nearestStopId,
-                profile: prefsRef.current.profile,
-                maxWalkMeters: prefsRef.current.maxWalkMeters,
-                barriers: barriersRef.current,
-              });
-              setOptions(reranked);
-              if (curScreen === "go" && reranked[0]) {
-                setActiveOption(reranked[0]);
-                setStepIndex(0);
-              }
-              setRerouteBanner(`Rerouted from ${nearest.stop.name.en} (${movedM} m moved)`);
-              setTimeout(() => setRerouteBanner(null), 5000);
-            }
-          }
-        }
+      (pos) => {
+        void applyGpsFix(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy);
       },
       () => {
-        if (useLiveGpsRef.current) setGpsStatus("denied");
+        if (useLiveGpsRef.current && !lastCoordsRef.current) setGpsStatus("denied");
       },
-      { enableHighAccuracy: true, maximumAge: 5000, timeout: 8000 }
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
     );
   };
 
@@ -222,16 +234,30 @@ export function App() {
       setGpsStatus("manual");
       return;
     }
+    if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+      setGpsStatus("denied");
+      return;
+    }
     setGpsStatus("checking");
-    void refreshLiveGps();
+    // Continuous watchPosition locks onto real GPS satellites instead of 1 coarse Wi-Fi guess!
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        void applyGpsFix(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy);
+      },
+      () => {
+        if (useLiveGpsRef.current && !lastCoordsRef.current) setGpsStatus("denied");
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }
+    );
     const timer = setInterval(() => {
-      void refreshLiveGps();
-    }, 15_000); // Auto-checks every 15 seconds!
+      refreshLiveGps();
+    }, 15_000);
     const onVis = () => {
-      if (document.visibilityState === "visible") void refreshLiveGps();
+      if (document.visibilityState === "visible") refreshLiveGps();
     };
     document.addEventListener("visibilitychange", onVis);
     return () => {
+      navigator.geolocation.clearWatch(watchId);
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVis);
     };
@@ -593,7 +619,15 @@ export function App() {
           userLocation={userLocation}
           useLiveGps={useLiveGps}
           gpsStatus={gpsStatus}
+          gpsAccuracyM={gpsAccuracyM}
+          gpsCoords={gpsCoords}
           gpsUpdatedAt={gpsUpdatedAt}
+          onLockExactGps={() => {
+            lastCoordsRef.current = null;
+            setGpsStatus("checking");
+            setUseLiveGps(true);
+            refreshLiveGps();
+          }}
           onUseLiveGps={() => {
             setUseLiveGps(true);
             void refreshLiveGps();
