@@ -321,8 +321,7 @@ export function findAndRankRoutes(input: FindRoutesInput): JourneyOption[] {
       if (candidates.some((c) => c.id === idKey)) continue;
 
       const walkMeters = 320;
-      const fareInr =
-        r1.fareInr !== null && r2.fareInr !== null ? r1.fareInr + r2.fareInr : null;
+      const fareInr = null; // Honest rule: bus stage fares not known from open feed
       const waitMin =
         r1.frequencyMin && r2.frequencyMin
           ? Math.round((r1.frequencyMin + r2.frequencyMin) / 4)
