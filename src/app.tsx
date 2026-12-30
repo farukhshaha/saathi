@@ -80,10 +80,10 @@ export function App() {
   const lastCoordsRef = useRef<{ lat: number; lng: number } | null>(null);
   const useLiveGpsRef = useRef(true);
   const screenRef = useRef<Screen>("ask");
-  const destRef = useRef<Destination | null>(destination);
+  const destRef = useRef<Destination | null>(null);
   const activeOptRef = useRef<JourneyOption | null>(null);
   const prefsRef = useRef<UserPrefs>(prefs);
-  const barriersRef = useRef<BarrierReport[]>(barriers);
+  const barriersRef = useRef<BarrierReport[]>(SAMPLE_BARRIERS);
 
   const [destination, setDestination] = useState<Destination | null>(DEST_BY_ID["dest-ghati"] ?? null);
   const [transcript, setTranscript] = useState<string | null>(null);
