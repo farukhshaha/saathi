@@ -1,7 +1,7 @@
 [
   {
     "id": "r-rs-cidco",
-    "number": "City Bus · Station–Prozone",
+    "number": "Station–Prozone",
     "operator": "Smart City Bus",
     "name": {
       "mr": "रेल्वे स्थानक → सीबीएस → सिडको / प्रोझोन",
@@ -20,7 +20,7 @@
   },
   {
     "id": "r-rs-ghati",
-    "number": "City Bus · CBS–Ghati",
+    "number": "CBS–Ghati",
     "operator": "Smart City Bus",
     "name": {
       "mr": "रेल्वे स्थानक → सीबीएस → घाटी → मकबरा",
@@ -39,7 +39,7 @@
   },
   {
     "id": "r-rs-shahgunj",
-    "number": "City Bus · Station–Shahgunj",
+    "number": "Station–Shahgunj",
     "operator": "Smart City Bus",
     "name": {
       "mr": "रेल्वे स्थानक → क्रांती चौक → पैठण गेट → शाहगंज",
@@ -58,7 +58,7 @@
   },
   {
     "id": "r-cidco-ghati",
-    "number": "City Bus · CIDCO–Ghati",
+    "number": "CIDCO–Ghati",
     "operator": "Smart City Bus",
     "name": {
       "mr": "सिडको → एमजीएम → शाहगंज → घाटी रुग्णालय",
