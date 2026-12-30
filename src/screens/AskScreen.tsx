@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { DESTINATIONS, DEST_BY_ID, STOPS } from "../data";
-import { findNearestStop } from "../lib/routing";
 import { pickLoc, t } from "../i18n";
 import { getLiveToken, type LocateResponse } from "../lib/api";
 import { recordAudioClip, speak, vibrate } from "../lib/speech";
@@ -14,9 +13,12 @@ export function AskScreen({
   busy,
   askError,
   userLocation,
-  onDetectLocation,
+  useLiveGps,
+  gpsStatus,
+  gpsUpdatedAt,
+  onUseLiveGps,
+  onManualOrigin,
   onSetLang,
-  onSetOrigin,
   onQuickDestination,
   onSubmitQuery,
   onRunAajiDemo,
@@ -28,9 +30,12 @@ export function AskScreen({
   busy: boolean;
   askError: string | null;
   userLocation: LocateResponse | null;
-  onDetectLocation: (lat: number, lng: number) => Promise<LocateResponse | null>;
+  useLiveGps: boolean;
+  gpsStatus: "checking" | "live" | "manual" | "denied";
+  gpsUpdatedAt: number | null;
+  onUseLiveGps: () => void;
+  onManualOrigin: (stopId: string) => void;
   onSetLang: (lang: Lang) => void;
-  onSetOrigin: (stopId: string) => void;
   onQuickDestination: (dest: Destination) => void;
   onSubmitQuery: (args: { text?: string; audioBase64?: string; audioMimeType?: string }) => void;
   onRunAajiDemo: () => void;
@@ -39,7 +44,7 @@ export function AskScreen({
   const [text, setText] = useState("");
   const [recording, setRecording] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
-  const [nearestMsg, setNearestMsg] = useState<string | null>(null);
+  const [showManualStop, setShowManualStop] = useState(false);
   const [liveState, setLiveState] = useState<"idle" | "connecting" | "live" | "error">("idle");
   const [liveNote, setLiveNote] = useState<string | null>(null);
   const recorderRef = useRef<Awaited<ReturnType<typeof recordAudioClip>> | null>(null);
@@ -216,64 +221,93 @@ export function AskScreen({
         )}
       </section>
 
-      {/* Starting Stop Selector + 1-Tap GPS Nearest Stop */}
+      {/* Starting From: ALWAYS My Live Location (auto-checked every 15s) unless user taps "Wrong? Change" */}
       <section class="card" style={{ padding: "12px 14px" }}>
-        <div class="row-between" style={{ marginBottom: "6px" }}>
-          <label for="origin-stop-select" class="section-label">
-            {t(prefs.lang, "fromStop")}
-          </label>
+        <div class="row-between" style={{ gap: "8px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
+            <span class={`live-gps-dot ${useLiveGps ? "" : "manual"}`} aria-hidden="true" />
+            <div style={{ minWidth: 0 }}>
+              <div class="section-label" style={{ fontSize: "0.76rem" }}>
+                {useLiveGps
+                  ? prefs.lang === "mr"
+                    ? "माझे लाईव्ह स्थान (दर १५ सेकंदांनी अपडेट)"
+                    : prefs.lang === "hi"
+                      ? "मेरी लाइव लोकेशन (हर 15 सेकंड में अपडेट)"
+                      : "My Live Location (auto every 15s)"
+                  : t(prefs.lang, "fromStop")}
+              </div>
+              <div style={{ fontWeight: 700, fontSize: "0.95rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {useLiveGps
+                  ? userLocation?.placeLabel ??
+                    (gpsStatus === "denied"
+                      ? "GPS blocked — tap Wrong? Change"
+                      : gpsStatus === "checking"
+                        ? "Detecting live GPS location…"
+                        : "Live GPS active")
+                  : pickLoc(STOPS.find((s) => s.id === prefs.originStopId)?.name ?? STOPS[0]!.name, prefs.lang)}
+              </div>
+            </div>
+          </div>
           <button
             type="button"
-            class="badge badge-reported"
-            style={{ padding: "5px 10px" }}
-            onClick={() => {
-              if (!("geolocation" in navigator)) {
-                setNearestMsg("GPS unavailable on this device.");
-                return;
-              }
-              setNearestMsg("Detecting your exact place & nearest stop…");
-              navigator.geolocation.getCurrentPosition(
-                async (pos) => {
-                  const found = findNearestStop(pos.coords.latitude, pos.coords.longitude, STOPS);
-                  if (found) onSetOrigin(found.stop.id);
-                  const loc = await onDetectLocation(pos.coords.latitude, pos.coords.longitude);
-                  if (loc?.ok) {
-                    setNearestMsg(loc.exitGuidance);
-                  } else if (found) {
-                    setNearestMsg(
-                      `${pickLoc(found.stop.name, prefs.lang)} · ${found.distanceM} m away`
-                    );
-                  }
-                },
-                () => setNearestMsg("Allow GPS permission to auto-detect your campus/building & nearest stop."),
-                { enableHighAccuracy: true, timeout: 8000 }
-              );
-            }}
+            class="pill-btn"
+            style={{ minHeight: "36px", padding: "4px 10px", fontSize: "0.76rem", whiteSpace: "nowrap" }}
+            onClick={() => setShowManualStop((v) => !v)}
           >
-            GPS Nearest
+            {showManualStop
+              ? "Done"
+              : prefs.lang === "mr"
+                ? "चुकीचे? बदला"
+                : prefs.lang === "hi"
+                  ? "गलत? बदलें"
+                  : "Wrong? Change"}
           </button>
         </div>
-        <select
-          id="origin-stop-select"
-          class="input"
-          value={prefs.originStopId}
-          onChange={(e) => onSetOrigin((e.target as HTMLSelectElement).value)}
-        >
-          {STOPS.map((s) => (
-            <option key={s.id} value={s.id}>
-              {pickLoc(s.name, prefs.lang)}
-            </option>
-          ))}
-        </select>
-        {(userLocation || nearestMsg) && (
-          <div class="status-banner status-info" style={{ marginTop: "8px", fontSize: "0.84rem", flexDirection: "column", alignItems: "flex-start", gap: "4px" }} role="status">
-            {userLocation && (
-              <div>
-                <strong>You are at:</strong> {userLocation.placeLabel}
-              </div>
-            )}
-            {nearestMsg && <div>{nearestMsg}</div>}
+
+        {useLiveGps && gpsUpdatedAt && (
+          <p class="muted" style={{ fontSize: "0.74rem", marginTop: "6px" }}>
+            {userLocation?.nearestStop
+              ? `Nearest stop: ${pickLoc(userLocation.nearestStop.name, prefs.lang)} (${userLocation.nearestStop.distanceM} m, ${userLocation.nearestStop.direction})`
+              : "Auto-reroutes if you move > 120 m"}
+          </p>
+        )}
+
+        {showManualStop && (
+          <div style={{ marginTop: "10px", display: "flex", flexDirection: "column", gap: "8px" }}>
+            <select
+              id="origin-stop-select"
+              class="input"
+              aria-label={t(prefs.lang, "fromStop")}
+              value={prefs.originStopId}
+              onChange={(e) => {
+                onManualOrigin((e.target as HTMLSelectElement).value);
+                setShowManualStop(false);
+              }}
+            >
+              {STOPS.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {pickLoc(s.name, prefs.lang)}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              class="btn btn-accent"
+              style={{ minHeight: "42px", fontSize: "0.86rem" }}
+              onClick={() => {
+                onUseLiveGps();
+                setShowManualStop(false);
+              }}
+            >
+              Use My Live GPS Again
+            </button>
           </div>
+        )}
+
+        {userLocation?.exitGuidance && !showManualStop && (
+          <p style={{ margin: "8px 0 0", fontSize: "0.82rem", background: "var(--surface-muted)", padding: "8px 10px", borderRadius: "10px" }}>
+            {userLocation.exitGuidance}
+          </p>
         )}
       </section>
 

@@ -1,8 +1,10 @@
 import { lazy, Suspense } from "preact/compat";
-import { useEffect, useState } from "preact/hooks";
-import { DEST_BY_ID, SAMPLE_BARRIERS, matchDestinationByQuery } from "./data";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { DEST_BY_ID, SAMPLE_BARRIERS, STOPS, matchDestinationByQuery } from "./data";
 import { findAndRankRoutes } from "./engine/routeFinder";
 import { replanAfterMissedBus } from "./engine/replanner";
+import { haversineMeters } from "./lib/geo";
+import { findNearestStop } from "./lib/routing";
 import { pickLoc, t } from "./i18n";
 import {
   fetchApiStatus,
@@ -71,6 +73,17 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [askError, setAskError] = useState<string | null>(null);
   const [userLocation, setUserLocation] = useState<LocateResponse | null>(null);
+  const [useLiveGps, setUseLiveGps] = useState(true);
+  const [gpsStatus, setGpsStatus] = useState<"checking" | "live" | "manual" | "denied">("checking");
+  const [gpsUpdatedAt, setGpsUpdatedAt] = useState<number | null>(null);
+  const [rerouteBanner, setRerouteBanner] = useState<string | null>(null);
+  const lastCoordsRef = useRef<{ lat: number; lng: number } | null>(null);
+  const useLiveGpsRef = useRef(true);
+  const screenRef = useRef<Screen>("ask");
+  const destRef = useRef<Destination | null>(destination);
+  const activeOptRef = useRef<JourneyOption | null>(null);
+  const prefsRef = useRef<UserPrefs>(prefs);
+  const barriersRef = useRef<BarrierReport[]>(barriers);
 
   const [destination, setDestination] = useState<Destination | null>(DEST_BY_ID["dest-ghati"] ?? null);
   const [transcript, setTranscript] = useState<string | null>(null);
@@ -108,6 +121,121 @@ export function App() {
     document.documentElement.lang = prefs.lang;
     savePrefs(prefs);
   }, [prefs]);
+
+  // Keep refs synced for 15-second live GPS tracking + instant auto-rerouting
+  useEffect(() => {
+    useLiveGpsRef.current = useLiveGps;
+    screenRef.current = screen;
+    destRef.current = destination;
+    activeOptRef.current = activeOption;
+    prefsRef.current = prefs;
+    barriersRef.current = barriers;
+  }, [useLiveGps, screen, destination, activeOption, prefs, barriers]);
+
+  // Automatic 15-second live GPS check + instant Google Maps-style auto-reroute
+  const refreshLiveGps = async () => {
+    if (!useLiveGpsRef.current || typeof navigator === "undefined" || !("geolocation" in navigator)) {
+      return;
+    }
+    if (document.visibilityState === "hidden") return;
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        if (!useLiveGpsRef.current) return;
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        const prev = lastCoordsRef.current;
+        const movedM = prev ? Math.round(haversineMeters(prev.lat, prev.lng, lat, lng)) : 9999;
+        lastCoordsRef.current = { lat, lng };
+        setGpsStatus("live");
+        setGpsUpdatedAt(Date.now());
+
+        const nearest = findNearestStop(lat, lng, STOPS);
+        const prevOrigin = prefsRef.current.originStopId;
+        if (nearest && nearest.stop.id !== prevOrigin) {
+          setPrefs((p) => ({ ...p, originStopId: nearest.stop.id }));
+        }
+
+        // Reverse-geocode on first fix or after moving > 120m (saves battery & rate limits)
+        if (!prev || movedM >= 120) {
+          try {
+            const loc = await locateUser({ lat, lng, lang: prefsRef.current.lang });
+            if (loc.ok && useLiveGpsRef.current) {
+              setUserLocation(loc);
+            }
+          } catch {
+            // keep local GPS coordinates even when offline
+          }
+        }
+
+        // Instant Google Maps-style auto-reroute when moved > 120m during Choose/Go!
+        if (prev && movedM >= 120 && nearest) {
+          const curScreen = screenRef.current;
+          const curDest = destRef.current;
+          if ((curScreen === "choose" || curScreen === "go") && curDest) {
+            const isIntercity = curDest.id.startsWith("city-");
+            if (isIntercity) {
+              const city = matchIntercityTarget(curDest.id.replace(/^city-/, ""));
+              if (city) {
+                const updated = buildIntercityJourneyOptions({
+                  city,
+                  placeLabel: userLocation?.placeLabel ?? "your new location",
+                  originStopId: nearest.stop.id,
+                  userLat: lat,
+                  userLng: lng,
+                });
+                setOptions(updated);
+                if (curScreen === "go" && updated[0]) {
+                  setActiveOption(updated[0]);
+                  setStepIndex(0);
+                }
+                setRerouteBanner(`Rerouted from your new location (${movedM} m moved)`);
+                setTimeout(() => setRerouteBanner(null), 5000);
+              }
+            } else {
+              const reranked = findAndRankRoutes({
+                originStopId: nearest.stop.id,
+                destinationStopId: curDest.nearestStopId,
+                profile: prefsRef.current.profile,
+                maxWalkMeters: prefsRef.current.maxWalkMeters,
+                barriers: barriersRef.current,
+              });
+              setOptions(reranked);
+              if (curScreen === "go" && reranked[0]) {
+                setActiveOption(reranked[0]);
+                setStepIndex(0);
+              }
+              setRerouteBanner(`Rerouted from ${nearest.stop.name.en} (${movedM} m moved)`);
+              setTimeout(() => setRerouteBanner(null), 5000);
+            }
+          }
+        }
+      },
+      () => {
+        if (useLiveGpsRef.current) setGpsStatus("denied");
+      },
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 8000 }
+    );
+  };
+
+  useEffect(() => {
+    if (!useLiveGps) {
+      setGpsStatus("manual");
+      return;
+    }
+    setGpsStatus("checking");
+    void refreshLiveGps();
+    const timer = setInterval(() => {
+      void refreshLiveGps();
+    }, 15_000); // Auto-checks every 15 seconds!
+    const onVis = () => {
+      if (document.visibilityState === "visible") void refreshLiveGps();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [useLiveGps]);
 
   // Initial load: offline DB, remote reports, optional ?share= token, SW update listener
   useEffect(() => {
@@ -435,6 +563,12 @@ export function App() {
         }}
       />
 
+      {rerouteBanner && (
+        <div class="update-toast" style={{ background: "var(--accent)" }} role="status">
+          <span>{rerouteBanner}</span>
+        </div>
+      )}
+
       {updateReady && (
         <div class="update-toast" role="status">
           <span>{t(prefs.lang, "updateReady")}</span>
@@ -457,20 +591,19 @@ export function App() {
           busy={busy}
           askError={askError}
           userLocation={userLocation}
-          onDetectLocation={async (lat, lng) => {
-            try {
-              const loc = await locateUser({ lat, lng, lang: prefs.lang });
-              if (loc.ok) {
-                setUserLocation(loc);
-                if (loc.nearestStop?.id) updatePrefs({ originStopId: loc.nearestStop.id });
-              }
-              return loc;
-            } catch {
-              return null;
-            }
+          useLiveGps={useLiveGps}
+          gpsStatus={gpsStatus}
+          gpsUpdatedAt={gpsUpdatedAt}
+          onUseLiveGps={() => {
+            setUseLiveGps(true);
+            void refreshLiveGps();
+          }}
+          onManualOrigin={(originStopId) => {
+            setUseLiveGps(false);
+            setGpsStatus("manual");
+            updatePrefs({ originStopId });
           }}
           onSetLang={(lang: Lang) => updatePrefs({ lang })}
-          onSetOrigin={(originStopId) => updatePrefs({ originStopId })}
           onQuickDestination={handleQuickDestination}
           onSubmitQuery={handleSubmitQuery}
           onRunAajiDemo={() => {

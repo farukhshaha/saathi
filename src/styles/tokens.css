@@ -713,3 +713,24 @@ a[role="button"],
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Live GPS pulsing indicator */
+.live-gps-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex-shrink: 0;
+  animation: gps-pulse 1.8s ease-in-out infinite;
+}
+
+.live-gps-dot.manual {
+  background: var(--warn);
+  animation: none;
+}
+
+@keyframes gps-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(21, 128, 61, 0.55); }
+  50% { box-shadow: 0 0 0 7px rgba(21, 128, 61, 0); }
+}
