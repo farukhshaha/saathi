@@ -11,6 +11,7 @@ export function AskScreen({
   online,
   geminiActive,
   busy,
+  askError,
   onSetLang,
   onSetOrigin,
   onQuickDestination,
@@ -22,6 +23,7 @@ export function AskScreen({
   online: boolean;
   geminiActive: boolean | null;
   busy: boolean;
+  askError: string | null;
   onSetLang: (lang: Lang) => void;
   onSetOrigin: (stopId: string) => void;
   onQuickDestination: (dest: Destination) => void;
@@ -201,9 +203,9 @@ export function AskScreen({
         <p class="muted" style={{ fontSize: "0.86rem" }}>
           {t(prefs.lang, "micHint")}
         </p>
-        {micError && (
-          <div class="status-banner status-safety" style={{ width: "100%", textAlign: "left" }}>
-            {micError}
+        {(micError || askError) && (
+          <div class="status-banner status-safety" style={{ width: "100%", textAlign: "left" }} role="alert">
+            {micError ?? askError}
           </div>
         )}
       </section>

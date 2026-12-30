@@ -66,6 +66,7 @@ export function App() {
   const [geminiActive, setGeminiActive] = useState<boolean | null>(null);
   const [updateReady, setUpdateReady] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [askError, setAskError] = useState<string | null>(null);
 
   const [destination, setDestination] = useState<Destination | null>(DEST_BY_ID["dest-ghati"] ?? null);
   const [transcript, setTranscript] = useState<string | null>(null);
@@ -217,6 +218,7 @@ export function App() {
     audioMimeType?: string;
   }) => {
     setBusy(true);
+    setAskError(null);
     setAiExplanation(null);
     setToolTrace([]);
     try {
@@ -226,6 +228,14 @@ export function App() {
           handleQuickDestination(local);
           return;
         }
+        setAskError(
+          prefs.lang === "mr"
+            ? "ऑफलाइन असताना हे ठिकाण सापडले नाही. खालील बटणांमधून निवडा."
+            : prefs.lang === "hi"
+              ? "ऑफ़लाइन में यह जगह नहीं मिली। नीचे दिए गए बटन चुनें।"
+              : "Destination not found offline. Please tap one of the places below."
+        );
+        return;
       }
       const res = await understandRequest({
         ...args,
@@ -241,18 +251,40 @@ export function App() {
       const matched =
         (res.destinationId && DEST_BY_ID[res.destinationId]) ||
         (args.text ? matchDestinationByQuery(args.text) : null) ||
-        DEST_BY_ID["dest-ghati"]!;
+        null;
+
+      if (!matched) {
+        setAskError(
+          res.explanation ||
+            (prefs.lang === "mr"
+              ? "माफ करा, ठिकाण स्पष्ट ऐकू आले नाही. पुन्हा बोला किंवा खालील बटनांवर दाबा."
+              : prefs.lang === "hi"
+                ? "माफ़ कीजिए, जगह साफ़ समझ नहीं आई। फिर से बोलें या नीचे बटन दबाएँ।"
+                : "Sorry, could not match a destination clearly. Please try again or tap a place below.")
+        );
+        return;
+      }
+
       setDestination(matched);
       if (res.options && res.options.length > 0) setOptions(res.options);
       else computeLocalRoutes(matched);
       go("confirm");
     } catch {
       const local = args.text ? matchDestinationByQuery(args.text) : null;
-      const fallbackDest = local ?? DEST_BY_ID["dest-ghati"]!;
-      setDestination(fallbackDest);
-      setTranscript(args.text ?? null);
-      computeLocalRoutes(fallbackDest);
-      go("confirm");
+      if (local) {
+        setDestination(local);
+        setTranscript(args.text ?? null);
+        computeLocalRoutes(local);
+        go("confirm");
+        return;
+      }
+      setAskError(
+        prefs.lang === "mr"
+          ? "सर्व्हरशी संपर्क होऊ शकला नाही. कृपया पुन्हा प्रयत्न करा किंवा खालील ठिकाण निवडा."
+          : prefs.lang === "hi"
+            ? "सर्वर से संपर्क नहीं हो पाया। कृपया फिर से कोशिश करें या नीचे जगह चुनें।"
+            : "Could not reach the voice API right now. Please try again or tap a place below."
+      );
     } finally {
       setBusy(false);
     }
@@ -381,6 +413,7 @@ export function App() {
           online={online}
           geminiActive={geminiActive}
           busy={busy}
+          askError={askError}
           onSetLang={(lang: Lang) => updatePrefs({ lang })}
           onSetOrigin={(originStopId) => updatePrefs({ originStopId })}
           onQuickDestination={handleQuickDestination}

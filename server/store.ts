@@ -28,7 +28,10 @@ interface PersistedState {
   shares: Record<string, ShareRecord>;
 }
 
-const DATA_DIR = path.resolve(process.cwd(), "server", "data");
+const DATA_DIR =
+  process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME
+    ? path.join("/tmp", "saathi-data")
+    : path.resolve(process.cwd(), "server", "data");
 const STORE_PATH = path.join(DATA_DIR, "store.json");
 const SHARE_TTL_MS = 24 * 60 * 60 * 1000;
 

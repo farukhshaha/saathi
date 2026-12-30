@@ -41,7 +41,7 @@ export async function understandRequest(payload: {
   profile: RiderProfile;
   lang: Lang;
 }): Promise<UnderstandResponse> {
-  return postJson<UnderstandResponse>("/api/understand", payload, 12000);
+  return postJson<UnderstandResponse>("/api/understand", payload, 22000);
 }
 
 export async function checkBusBoard(payload: {

@@ -349,9 +349,11 @@ ${body.text ? `Rider message: ${body.text}` : "Listen to the rider audio clip."}
   ];
 
   if (body.audioBase64 && body.audioMimeType) {
+    // Strip codec suffixes like ";codecs=opus" which Gemini inlineData rejects on some formats
+    const cleanMime = body.audioMimeType.split(";")[0]?.trim() || "audio/webm";
     parts.push({
       inlineData: {
-        mimeType: body.audioMimeType,
+        mimeType: cleanMime,
         data: body.audioBase64,
       },
     });
@@ -359,20 +361,32 @@ ${body.text ? `Rider message: ${body.text}` : "Listen to the rider audio clip."}
   contents.push({ role: "user", parts });
 
   try {
-    const modelsToTry = ["gemini-3.8-flash", "gemini-3.1-flash-lite"];
+    const withTimeout = <T,>(promise: Promise<T>, ms: number): Promise<T> => {
+      let timer: ReturnType<typeof setTimeout>;
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("GEMINI_TIMEOUT")), ms);
+      });
+      return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+    };
+
+    // Prefer fast gemini-3.1-flash-lite if gemini-3.8-flash spikes or stalls > 12s
+    const modelsToTry = ["gemini-3.1-flash-lite", "gemini-3.8-flash"];
     let first = null;
     let usedModel = modelsToTry[0]!;
     let lastErr: unknown = null;
     for (const model of modelsToTry) {
       try {
-        first = await ai.models.generateContent({
-          model,
-          contents,
-          config: {
-            ...(model === "gemini-3.8-flash" ? { thinkingConfig: { thinkingLevel: "low" as never } } : {}),
-            tools: [{ functionDeclarations }],
-          },
-        });
+        first = await withTimeout(
+          ai.models.generateContent({
+            model,
+            contents,
+            config: {
+              ...(model === "gemini-3.8-flash" ? { thinkingConfig: { thinkingLevel: "low" as never } } : {}),
+              tools: [{ functionDeclarations }],
+            },
+          }),
+          12000
+        );
         usedModel = model;
         break;
       } catch (e) {
@@ -433,13 +447,20 @@ ${body.text ? `Rider message: ${body.text}` : "Listen to the rider audio clip."}
     let explanation = first.text?.trim() || null;
     if (options && options.length > 0) {
       const easiest = options[0]!;
-      const explainRes = await ai.models.generateContent({
-        model: usedModel,
-        contents: `Explain in at most 2 short friendly sentences in ${getLangName(lang)} why this option is best for a "${resolvedProfile}" commuter. Use ONLY these verified/estimated facts (say "Not known" for nulls):
+      try {
+        const explainRes = await withTimeout(
+          ai.models.generateContent({
+            model: usedModel,
+            contents: `Explain in at most 2 short friendly sentences in ${getLangName(lang)} why this option is best for a "${resolvedProfile}" commuter. Use ONLY these verified/estimated facts (say "Not known" for nulls):
 Mode: ${easiest.modeSummary}, Time: ${easiest.durationMin ?? "Not known"} min, Fare: ${easiest.fareInr ?? "Not known"} INR, Walking: ${easiest.walkMeters} m, Transfers: ${easiest.transfers}, Active barrier notes: ${easiest.barriers.length}.`,
-        ...(usedModel === "gemini-3.8-flash" ? { config: { thinkingConfig: { thinkingLevel: "low" as never } } } : {}),
-      });
-      explanation = explainRes.text?.trim() || explanation;
+            ...(usedModel === "gemini-3.8-flash" ? { config: { thinkingConfig: { thinkingLevel: "low" as never } } } : {}),
+          }),
+          8000
+        );
+        explanation = explainRes.text?.trim() || explanation;
+      } catch {
+        explanation = explanation || easiest.why[lang];
+      }
     }
 
     if (!matchedDestId && body.text) {
