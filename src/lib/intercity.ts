@@ -1,11 +1,12 @@
 import { STOPS } from "../data";
 import { bearingDegrees, haversineMeters } from "./geo";
-import type { JourneyOption, Lang, Stop } from "../types/transit";
+import type { JourneyOption, Stop } from "../types/transit";
 
 export interface IntercityTarget {
   id: string;
   name: { mr: string; hi: string; en: string };
   keywords: string[];
+  approxKm: number | null;
   recommendedHub: "stop-cbs" | "stop-railway" | "stop-cidco";
   operatorNote: string;
 }
@@ -15,20 +16,23 @@ export const INTERCITY_TARGETS: IntercityTarget[] = [
     id: "city-pune",
     name: { mr: "पुणे", hi: "पुणे", en: "Pune" },
     keywords: ["pune", "पुणे", "poona"],
+    approxKm: 235,
     recommendedHub: "stop-cbs",
-    operatorNote: "MSRTC Shivneri/Ordinary & private buses depart frequently from CBS & CIDCO Bus Stand (confirm exact bay & live fare at counter or 1800-22-1250).",
+    operatorNote: "MSRTC Shivneri/Ordinary & private buses run from CBS & CIDCO Bus Stand (confirm exact intercity fare & bay at counter or 1800-22-1250).",
   },
   {
     id: "city-mumbai",
     name: { mr: "मुंबई", hi: "मुंबई", en: "Mumbai" },
     keywords: ["mumbai", "bombay", "मुंबई", "csmt", "dadar"],
+    approxKm: 335,
     recommendedHub: "stop-railway",
-    operatorNote: "Direct trains (Tapovan 17618, Jan Shatabdi 12072, Devagiri 17058) from Railway Station (AWB) + MSRTC/private buses from CBS.",
+    operatorNote: "Direct trains (Tapovan 17618, Jan Shatabdi 12072, Devagiri 17058) from Railway Station (AWB) + buses from CBS.",
   },
   {
     id: "city-nagpur",
     name: { mr: "नागपूर", hi: "नागपुर", en: "Nagpur" },
     keywords: ["nagpur", "नागपूर", "नागपुर"],
+    approxKm: 480,
     recommendedHub: "stop-cbs",
     operatorNote: "Samruddhi Mahamarg express buses & MSRTC/private coaches from CBS & CIDCO Bus Stand.",
   },
@@ -36,13 +40,15 @@ export const INTERCITY_TARGETS: IntercityTarget[] = [
     id: "city-nashik",
     name: { mr: "नाशिक", hi: "नासिक", en: "Nashik" },
     keywords: ["nashik", "nasik", "नाशिक", "नासिक"],
+    approxKm: 185,
     recommendedHub: "stop-cbs",
-    operatorNote: "MSRTC & private buses from CBS (confirm timing at 0240-2240184).",
+    operatorNote: "MSRTC & private buses from CBS (confirm fare & bay at 0240-2240184).",
   },
   {
     id: "city-hyderabad",
     name: { mr: "हैदराबाद", hi: "हैदराबाद", en: "Hyderabad" },
     keywords: ["hyderabad", "secunderabad", "lingampalli", "हैदराबाद"],
+    approxKm: 550,
     recommendedHub: "stop-railway",
     operatorNote: "Devagiri Express (17057) from Railway Station (AWB) + overnight buses from CBS.",
   },
@@ -50,6 +56,7 @@ export const INTERCITY_TARGETS: IntercityTarget[] = [
     id: "city-shirdi",
     name: { mr: "शिर्डी", hi: "शिर्डी", en: "Shirdi" },
     keywords: ["shirdi", "शिर्डी"],
+    approxKm: 105,
     recommendedHub: "stop-cbs",
     operatorNote: "Frequent MSRTC & private buses from CBS (check enquiry 0240-2240184).",
   },
@@ -57,6 +64,7 @@ export const INTERCITY_TARGETS: IntercityTarget[] = [
     id: "city-nanded",
     name: { mr: "नांदेड", hi: "नांदेड़", en: "Nanded" },
     keywords: ["nanded", "नांदेड", "नांदेड़"],
+    approxKm: 260,
     recommendedHub: "stop-railway",
     operatorNote: "Tapovan Express (17617) from AWB + MSRTC buses from CBS/CIDCO.",
   },
@@ -64,8 +72,33 @@ export const INTERCITY_TARGETS: IntercityTarget[] = [
     id: "city-jalna",
     name: { mr: "जालना", hi: "जालना", en: "Jalna" },
     keywords: ["jalna", "जालना"],
+    approxKm: 65,
     recommendedHub: "stop-cbs",
-    operatorNote: "Frequent MSRTC buses from CBS/CIDCO & Jan Shatabdi/Tapovan trains from AWB.",
+    operatorNote: "Frequent MSRTC buses from CBS/CIDCO & trains from AWB.",
+  },
+  {
+    id: "city-delhi",
+    name: { mr: "दिल्ली", hi: "दिल्ली", en: "Delhi" },
+    keywords: ["delhi", "new delhi", "दिल्ली"],
+    approxKm: 1180,
+    recommendedHub: "stop-railway",
+    operatorNote: "Long-distance rail from Railway Station (AWB) or connecting flights/trains (verify live fare on IRCTC / 139).",
+  },
+  {
+    id: "city-bengaluru",
+    name: { mr: "बेंगळुरू", hi: "बेंगलुरु", en: "Bengaluru" },
+    keywords: ["bengaluru", "bangalore", "बेंगलुरु", "बेंगळुरू"],
+    approxKm: 850,
+    recommendedHub: "stop-railway",
+    operatorNote: "Long-distance trains via Manmad/Secunderabad or private sleeper buses (check IRCTC / 139).",
+  },
+  {
+    id: "city-kolkata",
+    name: { mr: "कोलकाता", hi: "कोलकाता", en: "Kolkata" },
+    keywords: ["kolkata", "calcutta", "कोलकाता"],
+    approxKm: 1550,
+    recommendedHub: "stop-railway",
+    operatorNote: "Long-distance connecting trains from Railway Station (AWB) (check IRCTC / 139).",
   },
 ];
 
@@ -102,8 +135,8 @@ export function findNearestOfKind(
 }
 
 /**
- * Builds crystal-clear, ZERO-CONFUSION micro-steps from an exact user location (e.g. inside MIT CSN campus)
- * to the main intercity hub (CBS / CIDCO / Railway Station) for destinations like Pune, Mumbai, Nagpur.
+ * Honest intercity guidance: NEVER labels a ₹15 local city bus fare as the total fare to another city!
+ * Shows local leg cost separately inside step instructions and sets total intercity fareInr = null ("Not known").
  */
 export function buildIntercityJourneyOptions(args: {
   city: IntercityTarget;
@@ -115,9 +148,7 @@ export function buildIntercityJourneyOptions(args: {
   const { city, placeLabel, originStopId, userLat, userLng } = args;
   const hub = STOPS.find((s) => s.id === city.recommendedHub) ?? STOPS[3]!;
   const nearest =
-    userLat != null && userLng != null
-      ? findNearestOfKind(userLat, userLng)
-      : null;
+    userLat != null && userLng != null ? findNearestOfKind(userLat, userLng) : null;
 
   const distToHubM =
     userLat != null && userLng != null && hub.lat !== null && hub.lng !== null
@@ -125,19 +156,25 @@ export function buildIntercityJourneyOptions(args: {
       : null;
   const distToStopM = nearest?.distanceM ?? 250;
   const walkMin = Math.max(1, Math.round(distToStopM / 75));
-  const roadKm = distToHubM !== null ? Math.max(1, Number(((distToHubM * 1.3) / 1000).toFixed(1))) : null;
-  const estAutoFare = roadKm !== null ? Math.round(25 + Math.max(0, roadKm - 1.5) * 18) : null;
-  const estAutoMin = roadKm !== null ? Math.max(8, Math.round(roadKm * 3.8)) : null;
+  const roadKm =
+    distToHubM !== null ? Math.max(1, Number(((distToHubM * 1.3) / 1000).toFixed(1))) : null;
+  const estLocalAutoFare =
+    roadKm !== null ? Math.round(25 + Math.max(0, roadKm - 1.5) * 18) : null;
+  const estLocalAutoMin = roadKm !== null ? Math.max(8, Math.round(roadKm * 3.8)) : null;
 
   const hubMapsUrl =
     userLat != null && userLng != null && hub.lat !== null && hub.lng !== null
       ? `https://www.google.com/maps/dir/?api=1&origin=${userLat},${userLng}&destination=${hub.lat},${hub.lng}&travelmode=driving`
-      : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(hub.name.en + ", Chhatrapati Sambhajinagar")}&travelmode=driving`;
+      : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
+          hub.name.en + ", Chhatrapati Sambhajinagar"
+        )}&travelmode=driving`;
 
   const helpline =
     hub.id === "stop-railway"
       ? { num: "139", tel: "139" }
       : { num: "0240-2240184", tel: "02402240184" };
+
+  const kmText = city.approxKm ? ` (~${city.approxKm} km away)` : "";
 
   const mkSteps = (useAuto: boolean) => [
     {
@@ -160,14 +197,14 @@ export function buildIntercityJourneyOptions(args: {
       showTrafficWarning: true,
       instruction: useAuto
         ? {
-            mr: `मुख्य गेटवरून थेट ${hub.name.mr} साठी ऑटो पकडा${estAutoFare ? ` (अंदाजे ₹${estAutoFare}, ${estAutoMin} मि.)` : ""}.`,
-            hi: `मुख्य गेट से सीधे ${hub.name.hi} के लिए ऑटो लें${estAutoFare ? ` (लगभग ₹${estAutoFare}, ${estAutoMin} मि.)` : ""}।`,
-            en: `Take an auto from outside the gate straight to ${hub.name.en}${estAutoFare ? ` (est. ₹${estAutoFare}, ~${estAutoMin} min)` : ""}. Tap Live Map to watch your route.`,
+            mr: `स्थानिक टप्पा: मुख्य गेटवरून थेट ${hub.name.mr} साठी ऑटो पकडा${estLocalAutoFare ? ` (फक्त स्थानिक ऑटो अंदाजे ₹${estLocalAutoFare}, ~${estLocalAutoMin} मि.)` : ""}.`,
+            hi: `स्थानीय चरण: मुख्य गेट से सीधे ${hub.name.hi} के लिए ऑटो लें${estLocalAutoFare ? ` (सिर्फ़ स्थानीय ऑटो लगभग ₹${estLocalAutoFare}, ~${estLocalAutoMin} मि.)` : ""}।`,
+            en: `Local leg only: Take an auto straight to ${hub.name.en}${estLocalAutoFare ? ` (est. local auto ₹${estLocalAutoFare}, ~${estLocalAutoMin} min)` : ""}.`,
           }
         : {
-            mr: `नकाशा उघडून सुमारे ${distToStopM} मी. (${walkMin} मि.) ${nearest?.stop.name.mr ?? "जवळच्या बस थांब्या"} कडे चाला.`,
-            hi: `मैप खोलकर लगभग ${distToStopM} मी. (${walkMin} मि.) ${nearest?.stop.name.hi ?? "नज़दीकी बस स्टॉप"} की ओर चलें।`,
-            en: `Open Live Map and walk ${distToStopM} m (~${walkMin} min) ${nearest ? nearest.direction : "ahead"} to ${nearest?.stop.name.en ?? "the nearest bus stop"}.`,
+            mr: `स्थानिक टप्पा: ${distToStopM} मी. (${walkMin} मि.) ${nearest?.stop.name.mr ?? "जवळच्या बस थांब्या"} कडे चाला व स्थानिक बसने (~₹10–₹20) ${hub.name.mr} गाठा.`,
+            hi: `स्थानीय चरण: ${distToStopM} मी. (${walkMin} मि.) ${nearest?.stop.name.hi ?? "नज़दीकी बस स्टॉप"} तक चलें और लोकल बस (~₹10–₹20) से ${hub.name.hi} पहुँचें।`,
+            en: `Local leg only: Walk ${distToStopM} m (~${walkMin} min) ${nearest ? nearest.direction : "ahead"} to ${nearest?.stop.name.en ?? "nearest bus stop"}, then take a city bus (~₹10–₹20 local leg) to ${hub.name.en}.`,
           },
     },
     {
@@ -178,7 +215,7 @@ export function buildIntercityJourneyOptions(args: {
       instruction: {
         mr: `${hub.name.mr} मध्ये प्रवेश करा आणि "${city.name.mr}" फलाट / बे नंबरसाठी चौकशी काउंटर किंवा ${helpline.num} वर विचारा.`,
         hi: `${hub.name.hi} में अंदर जाकर "${city.name.hi}" प्लेटफ़ॉर्म / बे नंबर के लिए पूछताछ काउंटर या ${helpline.num} पर पूछें।`,
-        en: `Enter ${hub.name.en}. Ask at the enquiry desk (or call ${helpline.num}) for the exact bay/platform for ${city.name.en} — don't miss it inside the terminal.`,
+        en: `Inside ${hub.name.en}, follow signs or ask enquiry (${helpline.num}) for the exact bay/platform for ${city.name.en}${kmText}.`,
       },
     },
     {
@@ -187,9 +224,9 @@ export function buildIntercityJourneyOptions(args: {
       stopId: hub.id,
       showDriverCard: true,
       instruction: {
-        mr: `${city.name.mr} बस / ट्रेनमध्ये चढा. वेळापत्रक व भाडे काउंटरवर / अधिकृत अ‍ॅपवर तपासा.`,
-        hi: `${city.name.hi} की बस / ट्रेन में चढ़ें। समय व किराया काउंटर / आधिकारिक ऐप पर जाँचें।`,
-        en: `Board your ${city.name.en} bus/train. ${city.operatorNote}`,
+        mr: `${city.name.mr} साठीचे तिकीट व वेळापत्रक काउंटरवर / IRCTC / MSRTC वर तपासा (स्थानिक ऑटो/बस भाडे वेगळे आहे).`,
+        hi: `${city.name.hi} का असली टिकट किराया व समय काउंटर / IRCTC / MSRTC पर जाँचें (स्थानीय ऑटो/बस किराया अलग है)।`,
+        en: `Intercity leg to ${city.name.en}${kmText}: check actual ticket fare & live seat timing on IRCTC/MSRTC/redBus. ${city.operatorNote}`,
       },
     },
     {
@@ -208,32 +245,32 @@ export function buildIntercityJourneyOptions(args: {
     {
       id: `intercity-auto-${city.id}`,
       label: "easiest",
-      modeSummary: `Exit → Auto → ${hub.name.en} → ${city.name.en}`,
+      modeSummary: `Auto to ${hub.name.en} → ${city.name.en}${kmText}`,
       routeId: null,
       routeNumber: hub.id === "stop-railway" ? "RAIL" : "MSRTC",
       originStopId: nearest?.stop.id ?? originStopId,
       destinationStopId: hub.id,
-      durationMin: estAutoMin,
-      fareInr: estAutoFare,
+      durationMin: null,
+      fareInr: null, // Honest! Never fake total intercity fare!
       walkMeters: 80,
       transfers: 1,
       waitMin: 5,
-      nextBusText: "Check live departures at hub / call helpline",
-      boardingPoint: `${placeLabel} → ${hub.name.en}`,
+      nextBusText: `Check ${city.name.en} live departures via ${helpline.num} / NTES / MSRTC`,
+      boardingPoint: `${placeLabel} → Auto → ${hub.name.en}`,
       helplineNumber: helpline.num,
       helplineTel: helpline.tel,
-      googleMapsUrl: hubMapsUrl,
+      googleMapsUrl: `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(placeLabel)}&destination=${encodeURIComponent(city.name.en + ", India")}&travelmode=transit`,
       lastBus: null,
       lastBusWarning: false,
-      comfortScore: 88,
+      comfortScore: 86,
       penalty: 25,
       why: {
-        mr: `एकूण सर्वोत्तम · थेट ${hub.name.mr} पर्यंत कमी चालणे (${city.name.mr} साठी योग्य मुख्य स्थानक).`,
-        hi: `कुल सर्वश्रेष्ठ · सीधे ${hub.name.hi} तक कम पैदल (${city.name.hi} के लिए मुख्य केंद्र)।`,
-        en: `Overall best · Exit campus → auto straight to ${hub.name.en} (${roadKm ? `${roadKm} km` : "local hop"}) for ${city.name.en}. Zero confusion in a new city.`,
+        mr: `एकूण सर्वोत्तम (8.6/10) · स्थानिक ऑटो फक्त ${hub.name.mr} पर्यंत (${estLocalAutoFare ? `~₹${estLocalAutoFare}` : "अंदाजित"}). ${city.name.mr} तिकीट भाडे वेगळे आहे.`,
+        hi: `कुल सर्वश्रेष्ठ (8.6/10) · स्थानीय ऑटो सिर्फ़ ${hub.name.hi} तक (${estLocalAutoFare ? `~₹${estLocalAutoFare}` : "अनुमानित"})। ${city.name.hi} टिकट किराया अलग है।`,
+        en: `Overall best (8.6/10) · Local leg: auto to ${hub.name.en} (${estLocalAutoFare ? `est. ₹${estLocalAutoFare}` : "est."}). Total ticket fare to ${city.name.en}${kmText} is separate — check IRCTC/MSRTC/Google Maps.`,
       },
       provenance: "estimated",
-      source: "Intercity hub guidance (verify exact bus/train bay & fare at counter)",
+      source: "Door-to-hub guidance (intercity fare & timing not known — check official operator)",
       updatedAt: "2026-12-30",
       barriers: [],
       steps: mkSteps(true),
@@ -241,32 +278,32 @@ export function buildIntercityJourneyOptions(args: {
     {
       id: `intercity-bus-${city.id}`,
       label: "cheapest",
-      modeSummary: `Walk → City Bus → ${hub.name.en} → ${city.name.en}`,
+      modeSummary: `City Bus to ${hub.name.en} → ${city.name.en}${kmText}`,
       routeId: null,
       routeNumber: "BUS",
       originStopId: nearest?.stop.id ?? originStopId,
       destinationStopId: hub.id,
-      durationMin: estAutoMin ? estAutoMin + 15 : 30,
-      fareInr: 15,
+      durationMin: null,
+      fareInr: null, // Honest! Never fake ₹15 for a 1000 km trip!
       walkMeters: distToStopM,
       transfers: 2,
       waitMin: 15,
-      nextBusText: "Est. local city bus every ~30 min (verify in Chalo)",
-      boardingPoint: nearest ? `${nearest.stop.name.en} (${distToStopM} m away)` : "Nearest Smart City bus stop",
-      helplineNumber: "0240-2617101",
-      helplineTel: "02402617101",
+      nextBusText: `Local leg every ~30 min; check ${city.name.en} train/bus timing at ${helpline.num}`,
+      boardingPoint: nearest ? `${nearest.stop.name.en} (${distToStopM} m away) → ${hub.name.en}` : hub.name.en,
+      helplineNumber: helpline.num,
+      helplineTel: helpline.tel,
       googleMapsUrl: hubMapsUrl,
       lastBus: "20:00",
       lastBusWarning: false,
       comfortScore: 68,
       penalty: 55,
       why: {
-        mr: `सर्वात स्वस्त स्थानिक प्रवास · जवळच्या थांब्यावरून ${hub.name.mr} गाठा.`,
-        hi: `सबसे सस्ता स्थानीय विकल्प · नज़दीकी स्टॉप से ${hub.name.hi} पहुँचें।`,
-        en: `Cheapest first-mile (~₹15 city bus leg) · Walk ${distToStopM} m to nearest stop, then reach ${hub.name.en} for ${city.name.en}.`,
+        mr: `सर्वात स्वस्त स्थानिक टप्पा · फक्त ${hub.name.mr} पर्यंत शहर बस (~₹10–₹20). ${city.name.mr} ला जाण्याचे मुख्य तिकीट वेगळे.`,
+        hi: `सबसे सस्ता स्थानीय चरण · सिर्फ़ ${hub.name.hi} तक लोकल बस (~₹10–₹20)। ${city.name.hi} का मुख्य टिकट अलग।`,
+        en: `Cheapest local leg (~₹10–₹20 city bus to ${hub.name.en}). Main intercity ticket fare to ${city.name.en}${kmText} is Not known — check IRCTC/MSRTC/Google Maps.`,
       },
       provenance: "estimated",
-      source: "Smart City bus + intercity hub guidance",
+      source: "Local bus-to-hub guidance (intercity fare & timing not known)",
       updatedAt: "2026-12-30",
       barriers: [],
       steps: mkSteps(false),

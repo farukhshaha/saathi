@@ -434,7 +434,7 @@ export async function handleUnderstand(body: {
 
   const destCatalog =
     DESTINATIONS.map((d) => `${d.id}: ${d.name.en} (${d.name.mr})`).join("\n") +
-    "\nIntercity cities (supported with campus-to-hub step-by-step guidance):\ncity-pune: Pune (पुणे)\ncity-mumbai: Mumbai (मुंबई)\ncity-nagpur: Nagpur (नागपूर)\ncity-nashik: Nashik (नाशिक)\ncity-hyderabad: Hyderabad (हैदराबाद)\ncity-shirdi: Shirdi (शिर्डी)\ncity-nanded: Nanded (नांदेड)\ncity-jalna: Jalna (जालना)";
+    "\nIntercity cities (supported with campus-to-hub step-by-step guidance):\ncity-pune: Pune (पुणे)\ncity-mumbai: Mumbai (मुंबई)\ncity-nagpur: Nagpur (नागपूर)\ncity-nashik: Nashik (नाशिक)\ncity-hyderabad: Hyderabad (हैदराबाद)\ncity-shirdi: Shirdi (शिर्डी)\ncity-nanded: Nanded (नांदेड)\ncity-jalna: Jalna (जालना)\ncity-delhi: Delhi (दिल्ली)\ncity-bengaluru: Bengaluru (बेंगळुरू)\ncity-kolkata: Kolkata (कोलकाता)";
   const stopCatalog = STOPS.map((s) => `${s.id}: ${s.name.en}`).join("\n");
 
   const toolTrace: ToolTraceEntry[] = [];
@@ -596,7 +596,7 @@ ${body.text ? `Rider message: ${body.text}` : "Listen to the rider audio clip."}
           toolTrace.push({
             tool: call.name,
             args,
-            resultSummary: `Found ${options.length} routes; easiest=${options[0]?.modeSummary ?? "none"} (comfort ${options[0]?.comfortScore ?? "?"}/100)`,
+            resultSummary: `Found ${options.length} routes; easiest=${options[0]?.modeSummary ?? "none"} (comfort ${options[0] ? (options[0].comfortScore / 10).toFixed(1) : "?"}/10)`,
             timestamp: new Date().toISOString(),
           });
         }

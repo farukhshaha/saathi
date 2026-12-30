@@ -61,7 +61,7 @@ export function ChooseScreen({
             <div style={{ display: "flex", flexDirection: "column", gap: "6px", fontSize: "0.9rem" }}>
               <div>
                 <strong>{lang === "mr" ? "एकूण सर्वोत्तम" : lang === "hi" ? "कुल सर्वश्रेष्ठ" : "Overall best"}:</strong>{" "}
-                {best.modeSummary} ({best.comfortScore}/100)
+                {best.modeSummary} ({(best.comfortScore / 10).toFixed(1)}/10)
               </div>
               <div>
                 <strong>{lang === "mr" ? "सर्वात स्वस्त" : lang === "hi" ? "सबसे सस्ता" : "Cheapest"}:</strong>{" "}
@@ -116,7 +116,7 @@ export function ChooseScreen({
                 <span class="metric-lbl">{t(lang, "time")}</span>
               </div>
               <div class="metric-box">
-                <span class="metric-val">
+                <span class="metric-val" style={opt.fareInr === null ? { fontSize: "0.86rem" } : undefined}>
                   {opt.fareInr !== null ? `₹${opt.fareInr}` : t(lang, "notKnown")}
                 </span>
                 <span class="metric-lbl">{t(lang, "fare")}</span>
@@ -134,7 +134,7 @@ export function ChooseScreen({
                 {t(lang, "transfers")}: {opt.transfers}
               </span>
               <span class="badge badge-unknown tabular">
-                {t(lang, "comfortLabel")}: {opt.comfortScore}/100
+                {t(lang, "comfortLabel")}: {(opt.comfortScore / 10).toFixed(1)}/10
               </span>
               <span class="badge badge-unknown tabular">
                 {t(lang, "lastBus")}: {opt.lastBus ?? t(lang, "notKnown")}

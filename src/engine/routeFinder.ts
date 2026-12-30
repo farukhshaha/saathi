@@ -600,9 +600,10 @@ export function findAndRankRoutes(input: FindRoutesInput): JourneyOption[] {
     const isLeastWalk = o.walkMeters === minWalk;
 
     if (isBest) {
-      tagsEn.push(`Overall best (${o.comfortScore}/100)`);
-      tagsMr.push(`एकूण सर्वोत्तम (${o.comfortScore}/100)`);
-      tagsHi.push(`कुल मिलाकर सबसे अच्छा (${o.comfortScore}/100)`);
+      const c10 = (o.comfortScore / 10).toFixed(1);
+      tagsEn.push(`Overall best (${c10}/10)`);
+      tagsMr.push(`एकूण सर्वोत्तम (${c10}/10)`);
+      tagsHi.push(`कुल मिलाकर सबसे अच्छा (${c10}/10)`);
     }
     if (isCheapest) {
       tagsEn.push(`Cheapest (₹${o.fareInr})`);
