@@ -16,6 +16,7 @@ import {
   handleListVoices,
   handleLiveToken,
   handleLocate,
+  handleSearchPlace,
   handleTts,
   handleUnderstand,
   handleUpdateGroupLocation,
@@ -123,6 +124,14 @@ export function createApiMiddleware() {
         const lang = (parsed.searchParams.get("lang") ?? undefined) as "mr" | "hi" | "en" | undefined;
         const result = await handleListVoices(lang);
         sendJson(res, 200, result, false);
+        return;
+      }
+
+      if (req.method === "POST" && parsed.pathname === "/api/search-place") {
+        if (!enforceAiLimit(req, res, "search-place", 30)) return;
+        const body = await readJsonBody(req, 8 * 1024);
+        const result = await handleSearchPlace(body as never);
+        sendJson(res, 200, result, true);
         return;
       }
 

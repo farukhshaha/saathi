@@ -15,6 +15,7 @@ import {
   handleListVoices,
   handleLiveToken,
   handleLocate,
+  handleSearchPlace,
   handleTts,
   handleUnderstand,
   handleUpdateGroupLocation,
@@ -52,6 +53,9 @@ export default async (req: Request): Promise<Response> => {
     if (req.method === "GET" && path === "/api/voices") {
       const lang = (url.searchParams.get("lang") ?? undefined) as "mr" | "hi" | "en" | undefined;
       return json(200, await handleListVoices(lang));
+    }
+    if (req.method === "POST" && path === "/api/search-place") {
+      return json(200, await handleSearchPlace(await req.json()));
     }
     if (req.method === "POST" && path === "/api/locate") {
       const body = await req.json();

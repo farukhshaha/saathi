@@ -278,6 +278,73 @@ function fallbackUnderstand(text: string | undefined, originStopId: string, prof
 
 // Reverse-geocode cache (rounded ~110m grid key) so repeated checks are instant
 const geocodeCache = new Map<string, string>();
+const placeSearchCache = new Map<string, { name: string; lat: number; lng: number; address: string } | null>();
+
+export async function handleSearchPlace(body: {
+  query?: string;
+  userLat?: number;
+  userLng?: number;
+}) {
+  const q = String(body.query ?? "").trim();
+  if (q.length < 2) return { ok: false, place: null };
+
+  const key = q.toLowerCase();
+  if (placeSearchCache.has(key)) {
+    const hit = placeSearchCache.get(key) ?? null;
+    return { ok: Boolean(hit), place: hit };
+  }
+
+  // Bias search near user (default Chhatrapati Sambhajinagar bounding box)
+  const lat = Number.isFinite(Number(body.userLat)) ? Number(body.userLat) : 19.8762;
+  const lng = Number.isFinite(Number(body.userLng)) ? Number(body.userLng) : 75.3433;
+  const viewbox = `${lng - 0.18},${lat + 0.18},${lng + 0.18},${lat - 0.18}`;
+
+  const trySearch = async (queryText: string, bounded: boolean) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      const url =
+        `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=in&q=${encodeURIComponent(queryText)}` +
+        (bounded ? `&viewbox=${viewbox}&bounded=1` : `&viewbox=${viewbox}`);
+      const res = await fetch(url, {
+        signal: controller.signal,
+        headers: {
+          "User-Agent": "SaathiMobilityPWA/1.0 (https://github.com/farukhshaha/saathi)",
+          Accept: "application/json",
+        },
+      });
+      if (!res.ok) return null;
+      const arr = (await res.json()) as Array<{
+        name?: string;
+        display_name?: string;
+        lat: string;
+        lon: string;
+      }>;
+      const first = arr[0];
+      if (!first) return null;
+      const shortName = first.name || first.display_name?.split(",")[0]?.trim() || q;
+      const shortAddr = first.display_name?.split(",").slice(0, 3).join(", ").trim() || shortName;
+      return {
+        name: shortName,
+        lat: Number(first.lat),
+        lng: Number(first.lon),
+        address: shortAddr,
+      };
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  // Try local city box first, then broader India search!
+  const local =
+    (await trySearch(`${q}, Chhatrapati Sambhajinagar`, true)) ??
+    (await trySearch(q, false));
+
+  placeSearchCache.set(key, local);
+  return { ok: Boolean(local), place: local };
+}
 
 // Verified campus/landmark proximity lookup so exact names like "MIT Aurangabad" resolve reliably
 const KNOWN_PLACES: Array<{ name: string; lat: number; lng: number; radiusM: number }> = [
@@ -472,7 +539,170 @@ export async function handleUnderstand(body: {
   const ai = getAiClient();
 
   if (!ai) {
-    return fallbackUnderstand(body.text, originStopId, defaultProfile);
+    const fb = fallbackUnderstand(body.text, originStopId, defaultProfile);
+    if (!fb.destinationId && body.text) {
+      const sp = await handleSearchPlace({ query: body.text, userLat: body.userLat, userLng: body.userLng });
+      if (sp.ok && sp.place) {
+        const nearest = findNearestOfKind(sp.place.lat, sp.place.lng);
+        const orig = STOPS.find((s) => s.id === originStopId);
+        const uLat = body.userLat ?? orig?.lat ?? 19.8762;
+        const uLng = body.userLng ?? orig?.lng ?? 75.3433;
+        const dKm = Math.max(
+          0.4,
+          Number(
+            (
+              (Math.hypot(sp.place.lat - uLat, sp.place.lng - uLng) * 111 * 1.25)
+            ).toFixed(1)
+          )
+        );
+        const autoFare = Math.max(10, Math.round(dKm * 10));
+        const autoMin = Math.max(4, Math.round(dKm * 3.5));
+        const walkMin = Math.max(5, Math.round(dKm * 13));
+        const placeName = sp.place.name;
+        const mapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${uLat},${uLng}&destination=${sp.place.lat},${sp.place.lng}&travelmode=driving`;
+        const localOpts = [
+          {
+            id: `place-auto-${Date.now()}`,
+            label: "easiest" as const,
+            modeSummary: `Auto to ${placeName}`,
+            routeId: null,
+            routeNumber: "AUTO",
+            originStopId,
+            destinationStopId: nearest?.stop.id ?? originStopId,
+            durationMin: autoMin,
+            fareInr: autoFare,
+            walkMeters: 30,
+            transfers: 0,
+            waitMin: 3,
+            nextBusText: "On demand",
+            boardingPoint: body.detectedPlace || "Outside your gate",
+            helplineNumber: "112",
+            helplineTel: "112",
+            googleMapsUrl: mapsUrl,
+            lastBus: null,
+            lastBusWarning: false,
+            comfortScore: 90,
+            penalty: 18,
+            why: {
+              mr: `थेट ${placeName} (~${dKm} कि.मी., ₹10/कि.मी.).`,
+              hi: `सीधा ${placeName} (~${dKm} कि.मी., ₹10/कि.मी.).`,
+              en: `Direct auto to ${placeName} (~${dKm} km at ₹10/km).`,
+            },
+            provenance: "estimated" as const,
+            source: "OpenStreetMap place + ₹10/km estimate",
+            updatedAt: "2026-12-30",
+            barriers: [],
+            steps: [
+              {
+                id: "p-exit",
+                kind: "walk" as const,
+                stopId: originStopId,
+                walkMeters: 50,
+                showTrafficWarning: true,
+                instruction: {
+                  mr: `${placeName} साठी बाहेर मुख्य रस्त्यावर या.`,
+                  hi: `${placeName} के लिए बाहर मुख्य सड़क पर आएँ।`,
+                  en: `Step outside to the main road.`,
+                },
+              },
+              {
+                id: "p-go",
+                kind: "ride" as const,
+                stopId: nearest?.stop.id ?? originStopId,
+                showDriverCard: true,
+                instruction: {
+                  mr: `ऑटोने ${placeName} ला जा (अंदाजे ₹${autoFare}, ${autoMin} मि.).`,
+                  hi: `ऑटो से ${placeName} जाएँ (अनुमानित ₹${autoFare}, ${autoMin} मि.).`,
+                  en: `Take an auto to ${placeName} (est. ₹${autoFare}, ~${autoMin} min).`,
+                },
+              },
+              {
+                id: "p-arr",
+                kind: "arrive" as const,
+                stopId: nearest?.stop.id ?? originStopId,
+                instruction: {
+                  mr: `${placeName} येथे पोहोचलात.`,
+                  hi: `${placeName} पहुँच गए।`,
+                  en: `Arrive at ${placeName}.`,
+                },
+              },
+            ],
+          },
+          {
+            id: `place-walk-${Date.now()}`,
+            label: "cheapest" as const,
+            modeSummary: `Walk to ${placeName}`,
+            routeId: null,
+            routeNumber: "WALK",
+            originStopId,
+            destinationStopId: nearest?.stop.id ?? originStopId,
+            durationMin: walkMin,
+            fareInr: 0,
+            walkMeters: Math.round(dKm * 1000),
+            transfers: 0,
+            waitMin: 0,
+            nextBusText: "Leave anytime",
+            boardingPoint: body.detectedPlace || "Current location",
+            googleMapsUrl: `https://www.google.com/maps/dir/?api=1&origin=${uLat},${uLng}&destination=${sp.place.lat},${sp.place.lng}&travelmode=walking`,
+            lastBus: null,
+            lastBusWarning: false,
+            comfortScore: dKm <= 1.2 ? 80 : 45,
+            penalty: 40,
+            why: {
+              mr: `मोफत चालत जा (~${dKm} कि.मी., ${walkMin} मि.).`,
+              hi: `मुफ़्त पैदल जाएँ (~${dKm} कि.मी., ${walkMin} मि.).`,
+              en: `Free walk (~${dKm} km, ${walkMin} min).`,
+            },
+            provenance: "estimated" as const,
+            source: "OpenStreetMap place search",
+            updatedAt: "2026-12-30",
+            barriers: [],
+            steps: [
+              {
+                id: "pw-1",
+                kind: "walk" as const,
+                stopId: nearest?.stop.id ?? originStopId,
+                walkMeters: Math.round(dKm * 1000),
+                showTrafficWarning: true,
+                instruction: {
+                  mr: `नकाशा पाहून ${placeName} कडे चाला (${walkMin} मि.).`,
+                  hi: `मैप देखकर ${placeName} की ओर चलें (${walkMin} मि.).`,
+                  en: `Follow the map to ${placeName} (~${walkMin} min walk).`,
+                },
+              },
+              {
+                id: "pw-2",
+                kind: "arrive" as const,
+                stopId: nearest?.stop.id ?? originStopId,
+                instruction: {
+                  mr: `${placeName} येथे पोहोचलात.`,
+                  hi: `${placeName} पहुँच गए।`,
+                  en: `Arrive at ${placeName}.`,
+                },
+              },
+            ],
+          },
+        ];
+        return {
+          mode: "fallback" as const,
+          destinationId: `place-osm`,
+          destinationName: { mr: placeName, hi: placeName, en: placeName },
+          profile: defaultProfile,
+          transcript: body.text,
+          explanation: localOpts[0]!.why[lang],
+          toolTrace: [
+            {
+              tool: "search_place",
+              args: { query: body.text },
+              resultSummary: `Found via OpenStreetMap: ${sp.place.address}`,
+              timestamp: new Date().toISOString(),
+            },
+          ],
+          options: localOpts,
+        };
+      }
+    }
+    return fb;
   }
 
   const destCatalog =
@@ -683,6 +913,91 @@ Mode: ${easiest.modeSummary}, Time: ${easiest.durationMin ?? "Not known"} min, F
     }
 
     if (!matchedDestId && body.text) {
+      const sp = await handleSearchPlace({ query: body.text, userLat: body.userLat, userLng: body.userLng });
+      if (sp.ok && sp.place) {
+        const nearest = findNearestOfKind(sp.place.lat, sp.place.lng);
+        const orig = STOPS.find((s) => s.id === originStopId);
+        const uLat = body.userLat ?? orig?.lat ?? 19.8762;
+        const uLng = body.userLng ?? orig?.lng ?? 75.3433;
+        const dKm = Math.max(0.4, Number((Math.hypot(sp.place.lat - uLat, sp.place.lng - uLng) * 111 * 1.25).toFixed(1)));
+        const autoFare = Math.max(10, Math.round(dKm * 10));
+        const autoMin = Math.max(4, Math.round(dKm * 3.5));
+        const placeName = sp.place.name;
+        return {
+          mode: "gemini" as const,
+          destinationId: "place-osm",
+          destinationName: { mr: placeName, hi: placeName, en: placeName },
+          profile: resolvedProfile,
+          transcript: body.text,
+          explanation: explanation ?? `${placeName} (~${dKm} km) — Auto est. ₹${autoFare}.`,
+          toolTrace: [
+            ...toolTrace,
+            {
+              tool: "search_place",
+              args: { query: body.text },
+              resultSummary: `Found via OpenStreetMap: ${sp.place.address}`,
+              timestamp: new Date().toISOString(),
+            },
+          ],
+          options: [
+            {
+              id: `place-auto-${Date.now()}`,
+              label: "easiest" as const,
+              modeSummary: `Auto to ${placeName}`,
+              routeId: null,
+              routeNumber: "AUTO",
+              originStopId,
+              destinationStopId: nearest?.stop.id ?? originStopId,
+              durationMin: autoMin,
+              fareInr: autoFare,
+              walkMeters: 30,
+              transfers: 0,
+              waitMin: 3,
+              nextBusText: "On demand",
+              boardingPoint: body.detectedPlace || "Main road",
+              helplineNumber: "112",
+              helplineTel: "112",
+              googleMapsUrl: `https://www.google.com/maps/dir/?api=1&origin=${uLat},${uLng}&destination=${sp.place.lat},${sp.place.lng}&travelmode=driving`,
+              lastBus: null,
+              lastBusWarning: false,
+              comfortScore: 90,
+              penalty: 18,
+              why: {
+                mr: `थेट ${placeName} (~${dKm} कि.मी., ₹10/कि.मी.).`,
+                hi: `सीधा ${placeName} (~${dKm} कि.मी., ₹10/कि.मी.).`,
+                en: `Direct auto to ${placeName} (~${dKm} km at ₹10/km).`,
+              },
+              provenance: "estimated" as const,
+              source: "OpenStreetMap + ₹10/km estimate",
+              updatedAt: "2026-12-30",
+              barriers: [],
+              steps: [
+                {
+                  id: "pg-1",
+                  kind: "walk" as const,
+                  stopId: originStopId,
+                  walkMeters: 50,
+                  showTrafficWarning: true,
+                  instruction: { mr: `बाहेर मुख्य रस्त्यावर या.`, hi: `बाहर मुख्य सड़क पर आएँ।`, en: `Step outside to the main road.` },
+                },
+                {
+                  id: "pg-2",
+                  kind: "ride" as const,
+                  stopId: nearest?.stop.id ?? originStopId,
+                  showDriverCard: true,
+                  instruction: { mr: `ऑटोने ${placeName} ला जा (~₹${autoFare}).`, hi: `ऑटो से ${placeName} जाएँ (~₹${autoFare}).`, en: `Take an auto to ${placeName} (est. ₹${autoFare}, ~${autoMin} min).` },
+                },
+                {
+                  id: "pg-3",
+                  kind: "arrive" as const,
+                  stopId: nearest?.stop.id ?? originStopId,
+                  instruction: { mr: `${placeName} येथे पोहोचलात.`, hi: `${placeName} पहुँच गए।`, en: `Arrive at ${placeName}.` },
+                },
+              ],
+            },
+          ],
+        };
+      }
       const fb = fallbackUnderstand(body.text, originStopId, defaultProfile);
       return { ...fb, mode: "gemini" as const, explanation: explanation ?? fb.explanation, toolTrace: [...toolTrace, ...fb.toolTrace] };
     }

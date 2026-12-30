@@ -314,29 +314,21 @@ export function AskScreen({
         )}
       </section>
 
-      {/* Starting From: ALWAYS My Live Location (auto-checked every 15s) unless user taps "Wrong? Change" */}
+      {/* Ultra-clean 1-line Live Location Card (no lat/lng clutter!) */}
       <section class="card" style={{ padding: "12px 14px" }}>
-        <div class="row-between" style={{ gap: "8px" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
+        <div class="row-between" style={{ gap: "10px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
             <span class={`live-gps-dot ${useLiveGps ? "" : "manual"}`} aria-hidden="true" />
             <div style={{ minWidth: 0 }}>
-              <div class="section-label" style={{ fontSize: "0.76rem" }}>
-                {useLiveGps
-                  ? prefs.lang === "mr"
-                    ? "माझे लाईव्ह स्थान (दर १५ सेकंदांनी अपडेट)"
-                    : prefs.lang === "hi"
-                      ? "मेरी लाइव लोकेशन (हर 15 सेकंड में अपडेट)"
-                      : "My Live Location (auto every 15s)"
-                  : t(prefs.lang, "fromStop")}
+              <div class="section-label" style={{ fontSize: "0.72rem" }}>
+                {useLiveGps ? "From · Live" : "From"}
               </div>
-              <div style={{ fontWeight: 700, fontSize: "0.95rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              <div style={{ fontWeight: 800, fontSize: "0.98rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 {useLiveGps
                   ? userLocation?.placeLabel ??
                     (gpsStatus === "denied"
-                      ? "GPS blocked — tap Wrong? Change"
-                      : gpsStatus === "checking"
-                        ? "Detecting live GPS location…"
-                        : "Live GPS active")
+                      ? "Tap Change to pick stop"
+                      : "Finding location…")
                   : pickLoc(STOPS.find((s) => s.id === prefs.originStopId)?.name ?? STOPS[0]!.name, prefs.lang)}
               </div>
             </div>
@@ -344,46 +336,12 @@ export function AskScreen({
           <button
             type="button"
             class="pill-btn"
-            style={{ minHeight: "36px", padding: "4px 10px", fontSize: "0.76rem", whiteSpace: "nowrap" }}
+            style={{ minHeight: "36px", padding: "4px 12px", fontSize: "0.78rem", whiteSpace: "nowrap" }}
             onClick={() => setShowManualStop((v) => !v)}
           >
-            {showManualStop
-              ? "Done"
-              : prefs.lang === "mr"
-                ? "चुकीचे? बदला"
-                : prefs.lang === "hi"
-                  ? "गलत? बदलें"
-                  : "Wrong? Change"}
+            {showManualStop ? "Done" : "Change"}
           </button>
         </div>
-
-        {useLiveGps && gpsUpdatedAt && (
-          <div class="wrap-row" style={{ marginTop: "6px", alignItems: "center", gap: "6px" }}>
-            {gpsAccuracyM !== null && (
-              <span class={`badge ${gpsAccuracyM <= 60 ? "badge-verified" : "badge-estimated"} tabular`}>
-                {gpsAccuracyM <= 60 ? `±${gpsAccuracyM} m (High GPS)` : `±${gpsAccuracyM} m (Approx — Wi-Fi/IP)`}
-              </span>
-            )}
-            {gpsCoords && (
-              <span class="muted tabular" style={{ fontSize: "0.72rem", fontFamily: "ui-monospace, monospace" }}>
-                {gpsCoords.lat.toFixed(5)}, {gpsCoords.lng.toFixed(5)}
-              </span>
-            )}
-            <button
-              type="button"
-              class="pill-btn"
-              style={{ minHeight: "30px", padding: "2px 8px", fontSize: "0.72rem" }}
-              onClick={onLockExactGps}
-            >
-              Lock Exact GPS
-            </button>
-          </div>
-        )}
-        {useLiveGps && gpsAccuracyM !== null && gpsAccuracyM > 150 && (
-          <p class="muted" style={{ fontSize: "0.74rem", marginTop: "4px", color: "var(--warn)" }}>
-            Low accuracy (±{gpsAccuracyM} m): laptops use Wi-Fi/IP (can be km off). On a phone, turn ON Precise Location &amp; step near a window/outdoors, or tap Wrong? Change.
-          </p>
-        )}
 
         {showManualStop && (
           <div style={{ marginTop: "10px", display: "flex", flexDirection: "column", gap: "8px" }}>
@@ -412,15 +370,9 @@ export function AskScreen({
                 setShowManualStop(false);
               }}
             >
-              Use My Live GPS Again
+              Use My Location
             </button>
           </div>
-        )}
-
-        {userLocation?.exitGuidance && !showManualStop && (
-          <p style={{ margin: "8px 0 0", fontSize: "0.82rem", background: "var(--surface-muted)", padding: "8px 10px", borderRadius: "10px" }}>
-            {userLocation.exitGuidance}
-          </p>
         )}
       </section>
 
