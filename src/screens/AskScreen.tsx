@@ -14,7 +14,6 @@ import { IconFamily, IconHome, IconHospital, IconMic, IconPhone } from "../compo
 export function AskScreen({
   prefs,
   online,
-  geminiActive,
   busy,
   askError,
   userLocation,
@@ -34,7 +33,6 @@ export function AskScreen({
 }: {
   prefs: UserPrefs;
   online: boolean;
-  geminiActive: boolean | null;
   busy: boolean;
   askError: string | null;
   userLocation: LocateResponse | null;
@@ -251,21 +249,11 @@ export function AskScreen({
 
   return (
     <main class="screen">
-      {!online ? (
+      {!online && (
         <div class="status-banner status-offline" role="status">
           <span>{t(prefs.lang, "offlineBanner")}</span>
         </div>
-      ) : geminiActive === false ? (
-        <div class="status-banner status-info" role="status" style={{ fontSize: "0.84rem" }}>
-          <span>
-            Local mode ready · Add <code>GEMINI_API_KEY</code> in <code>.env</code> for Gemini 3.8 Flash, Live 1 &amp; natural Indian voice TTS.
-          </span>
-        </div>
-      ) : geminiActive === true ? (
-        <div class="status-banner" role="status" style={{ background: "var(--accent-bg)", borderColor: "var(--accent)", color: "var(--accent)", fontSize: "0.84rem" }}>
-          <span>Gemini 3.8 Flash · Live 1 · Natural Indian Voice Active</span>
-        </div>
-      ) : null}
+      )}
 
       {/* Language Toggle */}
       <div class="lang-row" role="group" aria-label="Language">

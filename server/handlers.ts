@@ -1,12 +1,14 @@
 import { GoogleGenAI, Type, type FunctionDeclaration } from "@google/genai";
 import crypto from "node:crypto";
 import { DESTINATIONS, DEST_BY_ID, STOPS, isValidCatalogMatch, matchDestinationByQuery } from "../src/data";
+import directoryRaw from "../src/data/directory.json";
 import { findAndRankRoutes } from "../src/engine/routeFinder";
 import {
   buildIntercityJourneyOptions,
   findNearestOfKind,
   matchIntercityTarget,
 } from "../src/lib/intercity";
+import { formatDistance, formatDuration } from "../src/lib/format";
 import type { BarrierKind, BarrierReport, Lang, RiderProfile, ToolTraceEntry } from "../src/types/transit";
 import {
   createGroupRoomDb,
@@ -513,6 +515,50 @@ export async function handleLocate(body: {
   };
 }
 
+function findMatchingVerifiedTrain(query: string): {
+  number: string;
+  name: string;
+  departure: string;
+  to: string;
+  inMinutesText: string;
+} | null {
+  const q = query.toLowerCase();
+  const trains = directoryRaw.trains ?? [];
+  const matches = trains.filter(
+    (tr) =>
+      tr.to.toLowerCase().includes(q) ||
+      (q.includes("mumbai") && tr.to.toLowerCase().includes("mumbai")) ||
+      (q.includes("hyderabad") && tr.to.toLowerCase().includes("hyderabad")) ||
+      (q.includes("nanded") && tr.to.toLowerCase().includes("nanded")) ||
+      (q.includes("hingoli") && tr.to.toLowerCase().includes("hingoli"))
+  );
+  if (matches.length === 0) return null;
+
+  // Pick the next upcoming train using IST clock
+  const nowIst = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
+  const nowMin = nowIst.getUTCHours() * 60 + nowIst.getUTCMinutes();
+  const parseMin = (hhmm: string) => {
+    const [h, m] = hhmm.split(":").map(Number);
+    return Number.isFinite(h) && Number.isFinite(m) ? (h ?? 0) * 60 + (m ?? 0) : null;
+  };
+  let best: { tr: (typeof matches)[number]; waitMin: number } | null = null;
+  for (const tr of matches) {
+    const depMin = parseMin(tr.departure);
+    if (depMin === null) continue;
+    const waitMin = depMin >= nowMin ? depMin - nowMin : depMin + 1440 - nowMin;
+    if (!best || waitMin < best.waitMin) best = { tr, waitMin };
+  }
+  if (!best) return null;
+  const label = best.waitMin >= 60 ? `in ${formatDuration(best.waitMin)}` : `in ${best.waitMin} min`;
+  return {
+    number: best.tr.number,
+    name: best.tr.name,
+    departure: best.tr.departure,
+    to: best.tr.to,
+    inMinutesText: label,
+  };
+}
+
 function buildPlaceOsmResult(args: {
   mode: "fallback" | "gemini";
   query: string;
@@ -531,14 +577,269 @@ function buildPlaceOsmResult(args: {
   const orig = STOPS.find((s) => s.id === originStopId);
   const uLat = args.userLat ?? orig?.lat ?? 19.8762;
   const uLng = args.userLng ?? orig?.lng ?? 75.3433;
-  const dKm = Math.max(
-    0.4,
-    Number((Math.hypot(place.lat - uLat, place.lng - uLng) * 111 * 1.25).toFixed(1))
-  );
+  // Use accurate haversine distance (scaled 1.2x for road distance)
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(place.lat - uLat);
+  const dLng = toRad(place.lng - uLng);
+  const hav =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(uLat)) * Math.cos(toRad(place.lat)) * Math.sin(dLng / 2) ** 2;
+  const airKm = 6371 * 2 * Math.atan2(Math.sqrt(hav), Math.sqrt(1 - hav));
+  const dKm = Math.max(0.4, Number((airKm * 1.22).toFixed(1)));
+  const placeName = place.name;
+
+  // FAR INTERCITY (> 50 km): NEVER suggest a 2,000 km auto or walk!
+  // Route local leg (auto <= 50 km) to Railway Station (AWB), CBS Bus Stand, or Airport (IXU).
+  if (dKm > 50) {
+    const railStop = STOPS.find((s) => s.id === "stop-railway") ?? orig;
+    const cbsStop = STOPS.find((s) => s.id === "stop-cbs") ?? orig;
+    const distToRailKm =
+      railStop?.lat != null && railStop?.lng != null
+        ? Math.max(
+            0.5,
+            Number(
+              (
+                6371 *
+                2 *
+                Math.atan2(
+                  Math.sqrt(
+                    Math.sin(toRad(railStop.lat - uLat) / 2) ** 2 +
+                      Math.cos(toRad(uLat)) *
+                        Math.cos(toRad(railStop.lat)) *
+                        Math.sin(toRad(railStop.lng - uLng) / 2) ** 2
+                  ),
+                  Math.sqrt(
+                    1 -
+                      (Math.sin(toRad(railStop.lat - uLat) / 2) ** 2 +
+                        Math.cos(toRad(uLat)) *
+                          Math.cos(toRad(railStop.lat)) *
+                          Math.sin(toRad(railStop.lng - uLng) / 2) ** 2)
+                  )
+                ) *
+                1.25
+              ).toFixed(1)
+            )
+          )
+        : 3;
+    const localAutoFare = Math.max(10, Math.round(distToRailKm * 10));
+    const localAutoMin = Math.max(6, Math.round(distToRailKm * 3.5));
+    const nextTrain = findMatchingVerifiedTrain(placeName + " " + args.query);
+    const distText = formatDistance(dKm * 1000);
+    const trainNextText = nextTrain
+      ? `Next: ${nextTrain.number} ${nextTrain.name} at ${nextTrain.departure} (${nextTrain.inMinutesText}) — verify live on NTES / 139`
+      : `Check live trains to ${placeName} on NTES / IRCTC or call 139`;
+
+    const longOptions: Array<Record<string, unknown>> = [
+      {
+        id: `intercity-train-${Date.now()}`,
+        label: "easiest" as const,
+        modeSummary: `Auto to AWB Station → Train to ${placeName} (~${distText})`,
+        routeId: null,
+        routeNumber: nextTrain ? nextTrain.number : "TRAIN",
+        originStopId,
+        destinationStopId: railStop?.id ?? "stop-railway",
+        durationMin: null,
+        fareInr: null, // Honest: train ticket fare is Not known (local auto leg shown separately)
+        walkMeters: 80,
+        transfers: 1,
+        waitMin: 10,
+        nextBusText: trainNextText,
+        boardingPoint: `${args.detectedPlace || "Your location"} → Auto (~₹${localAutoFare}) → Railway Station (AWB)`,
+        helplineNumber: "139",
+        helplineTel: "139",
+        lastBus: null,
+        lastBusWarning: false,
+        comfortScore: 86,
+        penalty: 22,
+        why: {
+          mr: `${placeName} खूप दूर आहे (~${distText}). आधी ऑटोने रेल्वे स्थानक (अंदाजे ₹${localAutoFare}, ${localAutoMin} मि.) गाठा, नंतर ट्रेन पकडा.`,
+          hi: `${placeName} काफ़ी दूर है (~${distText})। पहले ऑटो से रेलवे स्टेशन (अनुमानित ₹${localAutoFare}, ${localAutoMin} मि.) जाएँ, फिर ट्रेन लें।`,
+          en: `${placeName} is ~${distText} away — too far for auto. Take local auto to Railway Station (AWB) (~${formatDistance(distToRailKm * 1000)}, est. ₹${localAutoFare}), then take a train.`,
+        },
+        provenance: "estimated" as const,
+        source: nextTrain
+          ? "Verified AWB train list + local ₹10/km auto leg"
+          : "Long-distance rail hub guidance (ticket fare & timing: check 139 / NTES)",
+        updatedAt: "2026-12-30",
+        barriers: [],
+        steps: [
+          {
+            id: "lt-1",
+            kind: "walk" as const,
+            stopId: originStopId,
+            walkMeters: 80,
+            showTrafficWarning: true,
+            instruction: {
+              mr: `बाहेर मुख्य रस्त्यावर या.`,
+              hi: `बाहर मुख्य सड़क पर आएँ।`,
+              en: `Step outside to the main road.`,
+            },
+          },
+          {
+            id: "lt-2",
+            kind: "ride" as const,
+            stopId: railStop?.id ?? "stop-railway",
+            instruction: {
+              mr: `स्थानिक ऑटोने रेल्वे स्थानक (AWB) ला जा (~${formatDistance(distToRailKm * 1000)}, अंदाजे ₹${localAutoFare}, ${localAutoMin} मि.).`,
+              hi: `लोकल ऑटो से रेलवे स्टेशन (AWB) जाएँ (~${formatDistance(distToRailKm * 1000)}, लगभग ₹${localAutoFare}, ${localAutoMin} मि.)।`,
+              en: `Local leg: Take an auto to Chhatrapati Sambhajinagar Railway Station (AWB) (~${formatDistance(distToRailKm * 1000)}, est. ₹${localAutoFare}, ${localAutoMin} min).`,
+            },
+          },
+          {
+            id: "lt-3",
+            kind: "board" as const,
+            stopId: railStop?.id ?? "stop-railway",
+            showDriverCard: true,
+            instruction: {
+              mr: `${placeName} साठी ट्रेन पकडा. ${nextTrain ? `पुढील ट्रेन: ${nextTrain.number} ${nextTrain.name} (${nextTrain.departure}).` : `वेळ व तिकीट 139 / IRCTC वर तपासा.`}`,
+              hi: `${placeName} के लिए ट्रेन लें। ${nextTrain ? `अगली ट्रेन: ${nextTrain.number} ${nextTrain.name} (${nextTrain.departure}).` : `समय व टिकट 139 / IRCTC पर देखें।`}`,
+              en: nextTrain
+                ? `Board ${nextTrain.number} ${nextTrain.name} (scheduled ${nextTrain.departure}, ${nextTrain.inMinutesText}). Confirm live platform on NTES / 139.`
+                : `Check live trains & seat availability to ${placeName} on IRCTC / NTES or call 139.`,
+            },
+          },
+        ],
+      },
+    ];
+
+    // Medium intercity (50–900 km): also offer MSRTC / Intercity Bus from CBS
+    if (dKm <= 900) {
+      longOptions.push({
+        id: `intercity-bus-${Date.now()}`,
+        label: "cheapest" as const,
+        modeSummary: `Auto to CBS → Intercity Bus to ${placeName} (~${distText})`,
+        routeId: null,
+        routeNumber: "MSRTC",
+        originStopId,
+        destinationStopId: cbsStop?.id ?? "stop-cbs",
+        durationMin: null,
+        fareInr: null,
+        walkMeters: 80,
+        transfers: 1,
+        waitMin: 15,
+        nextBusText: `Check MSRTC / intercity bus departures to ${placeName} at 0240-2240184`,
+        boardingPoint: `${args.detectedPlace || "Your location"} → Auto → Central Bus Stand (CBS)`,
+        helplineNumber: "0240-2240184",
+        helplineTel: "02402240184",
+        lastBus: null,
+        lastBusWarning: false,
+        comfortScore: 74,
+        penalty: 40,
+        why: {
+          mr: `CBS बस स्थानकावरून ${placeName} साठी बस चौकशी करा (0240-2240184).`,
+          hi: `CBS बस स्टैंड से ${placeName} की बस जाँचें (0240-2240184)।`,
+          en: `Take a local auto to Central Bus Stand (CBS), then ask for MSRTC / intercity buses to ${placeName} (0240-2240184).`,
+        },
+        provenance: "estimated" as const,
+        source: "CBS intercity bus enquiry guidance (fare & timing not known)",
+        updatedAt: "2026-12-30",
+        barriers: [],
+        steps: [
+          {
+            id: "lb-1",
+            kind: "ride" as const,
+            stopId: cbsStop?.id ?? "stop-cbs",
+            instruction: {
+              mr: `स्थानिक ऑटोने CBS बस स्थानक गाठा.`,
+              hi: `लोकल ऑटो से CBS बस स्टैंड जाएँ।`,
+              en: `Local leg: Take an auto to Central Bus Stand (CBS).`,
+            },
+          },
+          {
+            id: "lb-2",
+            kind: "board" as const,
+            stopId: cbsStop?.id ?? "stop-cbs",
+            instruction: {
+              mr: `चौकशी काउंटर (0240-2240184) वर ${placeName} बसची वेळ व भाडे विचारा.`,
+              hi: `पूछताछ काउंटर (0240-2240184) पर ${placeName} बस का समय व किराया पूछें।`,
+              en: `Ask CBS enquiry (0240-2240184) for the next bus & fare to ${placeName}.`,
+            },
+          },
+        ],
+      });
+    } else {
+      // Very far (> 900 km, e.g., Assam, Kerala, Kolkata, Delhi): also offer Flight from IXU Airport!
+      longOptions.push({
+        id: `intercity-flight-${Date.now()}`,
+        label: "fastest" as const,
+        modeSummary: `Auto to Airport (IXU) → Flight to ${placeName} (~${distText})`,
+        routeId: null,
+        routeNumber: "FLIGHT",
+        originStopId,
+        destinationStopId: "stop-cidco",
+        durationMin: null,
+        fareInr: null,
+        walkMeters: 50,
+        transfers: 1,
+        waitMin: 60,
+        nextBusText: `Check live flights from Chhatrapati Sambhajinagar (IXU) to ${placeName}`,
+        boardingPoint: `Chhatrapati Sambhajinagar Airport (IXU · Chikalthana)`,
+        helplineNumber: "139",
+        helplineTel: "139",
+        lastBus: null,
+        lastBusWarning: false,
+        comfortScore: 92,
+        penalty: 18,
+        why: {
+          mr: `${placeName} खूप दूर (~${distText}) असल्यामुळे विमान हा सर्वात जलद पर्याय आहे (IXU विमानतळ).`,
+          hi: `${placeName} बहुत दूर (~${distText}) है, इसलिए फ़्लाइट सबसे तेज़ विकल्प है (IXU एयरपोर्ट)।`,
+          en: `Fastest for ~${distText}: take a local auto to Airport (IXU, Chikalthana) and check live flights to ${placeName}. Ticket fare is Not known.`,
+        },
+        provenance: "estimated" as const,
+        source: "Airport hub guidance (live flight schedules & fares not known)",
+        updatedAt: "2026-12-30",
+        barriers: [],
+        steps: [
+          {
+            id: "lf-1",
+            kind: "ride" as const,
+            stopId: "stop-cidco",
+            instruction: {
+              mr: `चिकलठाणा विमानतळ (IXU) कडे ऑटो किंवा टॅक्सीने जा.`,
+              hi: `चिकलठाणा एयरपोर्ट (IXU) के लिए ऑटो या कैब लें।`,
+              en: `Take an auto or cab to Chhatrapati Sambhajinagar Airport (IXU, Chikalthana).`,
+            },
+          },
+          {
+            id: "lf-2",
+            kind: "board" as const,
+            stopId: "stop-cidco",
+            instruction: {
+              mr: `${placeName} साठी थेट/कनेक्टिंग फ्लाइट वेळापत्रक व भाडे एअरलाईन अ‍ॅपवर तपासा.`,
+              hi: `${placeName} के लिए फ़्लाइट का समय व किराया एयरलाइन ऐप पर जाँचें।`,
+              en: `Check live flights & fares to ${placeName} on your airline app.`,
+            },
+          },
+        ],
+      });
+    }
+
+    return {
+      mode: args.mode,
+      destinationId: "place-osm",
+      destinationName: { mr: placeName, hi: placeName, en: placeName },
+      profile,
+      transcript: args.query,
+      explanation:
+        args.explanation ??
+        (longOptions[0]!.why as { mr: string; hi: string; en: string })[lang],
+      toolTrace: [
+        ...(args.priorTrace ?? []),
+        {
+          tool: "search_place_intercity",
+          args: { query: args.query, approxKm: dKm },
+          resultSummary: `Long-distance (${distText} > 50 km): routed via Train/Bus/Flight hubs instead of auto.`,
+          timestamp: new Date().toISOString(),
+        },
+      ],
+      options: longOptions,
+    };
+  }
+
+  // LOCAL (<= 50 km): Auto at ₹10/km (+ Walk option only when <= 10 km!)
   const autoFare = Math.max(10, Math.round(dKm * 10));
   const autoMin = Math.max(4, Math.round(dKm * 3.5));
   const walkMin = Math.max(5, Math.round(dKm * 13));
-  const placeName = place.name;
   const options = [
     {
       id: `place-auto-${Date.now()}`,
@@ -562,9 +863,9 @@ function buildPlaceOsmResult(args: {
       comfortScore: 90,
       penalty: 18,
       why: {
-        mr: `थेट ${placeName} (~${dKm} कि.मी., ₹10/कि.मी.).`,
-        hi: `सीधा ${placeName} (~${dKm} कि.मी., ₹10/कि.मी.).`,
-        en: `Direct auto to ${placeName} (~${dKm} km at ₹10/km).`,
+        mr: `थेट ${placeName} (~${formatDistance(dKm * 1000)}, ₹10/कि.मी.).`,
+        hi: `सीधा ${placeName} (~${formatDistance(dKm * 1000)}, ₹10/कि.मी.).`,
+        en: `Direct auto to ${placeName} (~${formatDistance(dKm * 1000)} at ₹10/km).`,
       },
       provenance: "estimated" as const,
       source: "OpenStreetMap place + ₹10/km estimate",
@@ -589,9 +890,9 @@ function buildPlaceOsmResult(args: {
           stopId: nearest?.stop.id ?? originStopId,
           showDriverCard: true,
           instruction: {
-            mr: `ऑटोने ${placeName} ला जा (अंदाजे ₹${autoFare}, ${autoMin} मि.).`,
-            hi: `ऑटो से ${placeName} जाएँ (अनुमानित ₹${autoFare}, ${autoMin} मि.).`,
-            en: `Take an auto to ${placeName} (est. ₹${autoFare}, ~${autoMin} min).`,
+            mr: `ऑटोने ${placeName} ला जा (अंदाजे ₹${autoFare}, ${formatDuration(autoMin)}).`,
+            hi: `ऑटो से ${placeName} जाएँ (अनुमानित ₹${autoFare}, ${formatDuration(autoMin)}).`,
+            en: `Take an auto to ${placeName} (est. ₹${autoFare}, ~${formatDuration(autoMin)}).`,
           },
         },
         {
@@ -606,59 +907,109 @@ function buildPlaceOsmResult(args: {
         },
       ],
     },
-    {
-      id: `place-walk-${Date.now()}`,
-      label: "cheapest" as const,
-      modeSummary: `Walk to ${placeName}`,
-      routeId: null,
-      routeNumber: "WALK",
-      originStopId,
-      destinationStopId: nearest?.stop.id ?? originStopId,
-      durationMin: walkMin,
-      fareInr: 0,
-      walkMeters: Math.round(dKm * 1000),
-      transfers: 0,
-      waitMin: 0,
-      nextBusText: "Leave anytime",
-      boardingPoint: args.detectedPlace || "Current location",
-      lastBus: null,
-      lastBusWarning: false,
-      comfortScore: dKm <= 1.2 ? 80 : 45,
-      penalty: 40,
-      why: {
-        mr: `मोफत चालत जा (~${dKm} कि.मी., ${walkMin} मि.).`,
-        hi: `मुफ़्त पैदल जाएँ (~${dKm} कि.मी., ${walkMin} मि.).`,
-        en: `Free walk (~${dKm} km, ${walkMin} min).`,
-      },
-      provenance: "estimated" as const,
-      source: "OpenStreetMap place search",
-      updatedAt: "2026-12-30",
-      barriers: [],
-      steps: [
-        {
-          id: "pw-1",
-          kind: "walk" as const,
-          stopId: nearest?.stop.id ?? originStopId,
-          walkMeters: Math.round(dKm * 1000),
-          showTrafficWarning: true,
-          instruction: {
-            mr: `नकाशा पाहून ${placeName} कडे चाला (${walkMin} मि.).`,
-            hi: `मैप देखकर ${placeName} की ओर चलें (${walkMin} मि.).`,
-            en: `Follow the map to ${placeName} (~${walkMin} min walk).`,
+    ...(dKm <= 10
+      ? [
+          {
+            id: `place-walk-${Date.now()}`,
+            label: "cheapest" as const,
+            modeSummary: `Walk to ${placeName}`,
+            routeId: null,
+            routeNumber: "WALK",
+            originStopId,
+            destinationStopId: nearest?.stop.id ?? originStopId,
+            durationMin: walkMin,
+            fareInr: 0,
+            walkMeters: Math.round(dKm * 1000),
+            transfers: 0,
+            waitMin: 0,
+            nextBusText: "Leave anytime",
+            boardingPoint: args.detectedPlace || "Current location",
+            lastBus: null,
+            lastBusWarning: false,
+            comfortScore: dKm <= 1.2 ? 80 : 45,
+            penalty: 40,
+            why: {
+              mr: `मोफत चालत जा (~${formatDistance(dKm * 1000)}, ${formatDuration(walkMin)}).`,
+              hi: `मुफ़्त पैदल जाएँ (~${formatDistance(dKm * 1000)}, ${formatDuration(walkMin)}).`,
+              en: `Free walk (~${formatDistance(dKm * 1000)}, ${formatDuration(walkMin)}).`,
+            },
+            provenance: "estimated" as const,
+            source: "OpenStreetMap place search",
+            updatedAt: "2026-12-30",
+            barriers: [],
+            steps: [
+              {
+                id: "pw-1",
+                kind: "walk" as const,
+                stopId: nearest?.stop.id ?? originStopId,
+                walkMeters: Math.round(dKm * 1000),
+                showTrafficWarning: true,
+                instruction: {
+                  mr: `नकाशा पाहून ${placeName} कडे चाला (${formatDuration(walkMin)}).`,
+                  hi: `मैप देखकर ${placeName} की ओर चलें (${formatDuration(walkMin)}).`,
+                  en: `Follow the map to ${placeName} (~${formatDuration(walkMin)} walk).`,
+                },
+              },
+              {
+                id: "pw-2",
+                kind: "arrive" as const,
+                stopId: nearest?.stop.id ?? originStopId,
+                instruction: {
+                  mr: `${placeName} येथे पोहोचलात.`,
+                  hi: `${placeName} पहुँच गए।`,
+                  en: `Arrive at ${placeName}.`,
+                },
+              },
+            ],
           },
-        },
-        {
-          id: "pw-2",
-          kind: "arrive" as const,
-          stopId: nearest?.stop.id ?? originStopId,
-          instruction: {
-            mr: `${placeName} येथे पोहोचलात.`,
-            hi: `${placeName} पहुँच गए।`,
-            en: `Arrive at ${placeName}.`,
+        ]
+      : [
+          {
+            id: `place-bus-${Date.now()}`,
+            label: "cheapest" as const,
+            modeSummary: `City / Local Bus toward ${placeName} (~${formatDistance(dKm * 1000)})`,
+            routeId: null,
+            routeNumber: "BUS",
+            originStopId,
+            destinationStopId: nearest?.stop.id ?? originStopId,
+            durationMin: null,
+            fareInr: null,
+            walkMeters: 250,
+            transfers: 1,
+            waitMin: 15,
+            nextBusText: "Check local bus timings at CBS (0240-2240184) / ASCDCL (0240-2617101)",
+            boardingPoint: nearest?.stop.name.en ?? "Central Bus Stand (CBS)",
+            helplineNumber: "0240-2240184",
+            helplineTel: "02402240184",
+            lastBus: null,
+            lastBusWarning: false,
+            comfortScore: 68,
+            penalty: 45,
+            why: {
+              mr: `${placeName} साठी स्थानिक बस स्वस्त पर्याय आहे (भाडे तिकीट काउंटरवर तपासा).`,
+              hi: `${placeName} के लिए लोकल बस सस्ता विकल्प है (किराया काउंटर पर जाँचें)।`,
+              en: `Cheaper local bus option for ~${formatDistance(dKm * 1000)} (exact bus fare Not known — ask conductor).`,
+            },
+            provenance: "estimated" as const,
+            source: "Regional bus guidance (exact fare not known)",
+            updatedAt: "2026-12-30",
+            barriers: [],
+            steps: [
+              {
+                id: "pb-1",
+                kind: "walk" as const,
+                stopId: nearest?.stop.id ?? originStopId,
+                walkMeters: 250,
+                showTrafficWarning: true,
+                instruction: {
+                  mr: `${nearest?.stop.name.mr ?? "बस थांब्या"} कडे जा.`,
+                  hi: `${nearest?.stop.name.hi ?? "बस स्टॉप"} की ओर जाएँ।`,
+                  en: `Head to ${nearest?.stop.name.en ?? "nearest bus stop"} for a bus toward ${placeName}.`,
+                },
+              },
+            ],
           },
-        },
-      ],
-    },
+        ]),
   ];
   return {
     mode: args.mode,
@@ -671,7 +1022,7 @@ function buildPlaceOsmResult(args: {
       ...(args.priorTrace ?? []),
       {
         tool: "search_place",
-        args: { query: args.query },
+        args: { query: args.query, approxKm: dKm },
         resultSummary: `Found via OpenStreetMap: ${place.address}`,
         timestamp: new Date().toISOString(),
       },

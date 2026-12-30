@@ -69,7 +69,6 @@ export function App() {
   const [online, setOnline] = useState<boolean>(
     typeof navigator !== "undefined" ? navigator.onLine : true
   );
-  const [geminiActive, setGeminiActive] = useState<boolean | null>(null);
   const [updateReady, setUpdateReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [askError, setAskError] = useState<string | null>(null);
@@ -264,9 +263,7 @@ export function App() {
     fetchBarrierReports().then((r) => {
       if (r.length > 0) setBarriers(r);
     });
-    fetchApiStatus().then((st) => {
-      if (st) setGeminiActive(st.geminiConfigured);
-    });
+    fetchApiStatus().catch(() => {});
 
     const params = new URLSearchParams(window.location.search);
     // Support indoor QR code deep links: ?stop=stop-ghati or ?dest=dest-ghati
@@ -614,7 +611,6 @@ export function App() {
         <AskScreen
           prefs={prefs}
           online={online}
-          geminiActive={geminiActive}
           busy={busy}
           askError={askError}
           userLocation={userLocation}
