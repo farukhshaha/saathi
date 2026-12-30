@@ -34,6 +34,52 @@ function checkLastBusWarning(lastBus: string | null, now: Date): boolean {
   return curMin >= lastMin - 25;
 }
 
+function computeNextDeparture(
+  firstBus: string | null,
+  lastBus: string | null,
+  frequencyMin: number | null,
+  now: Date
+): { nextBusInMin: number | null; nextBusText: string } {
+  const start = parseHHMM(firstBus);
+  const end = parseHHMM(lastBus);
+  if (start === null || end === null || !frequencyMin || frequencyMin <= 0) {
+    return { nextBusInMin: null, nextBusText: "Not known — call enquiry" };
+  }
+  const cur = now.getHours() * 60 + now.getMinutes();
+  if (cur < start) {
+    const mins = start - cur;
+    return { nextBusInMin: mins, nextBusText: `First bus at ${firstBus} (~${mins} min)` };
+  }
+  if (cur > end) {
+    return { nextBusInMin: null, nextBusText: `Ended (${lastBus}) — try Auto` };
+  }
+  const elapsed = cur - start;
+  const rem = frequencyMin - (elapsed % frequencyMin);
+  const wait = rem === frequencyMin ? 0 : rem;
+  return {
+    nextBusInMin: wait,
+    nextBusText: wait === 0 ? "Due now (scheduled est.)" : `~${wait} min (scheduled est.)`,
+  };
+}
+
+function buildGoogleMapsDirUrl(
+  origin?: Stop,
+  dest?: Stop,
+  mode: "transit" | "driving" | "walking" = "transit"
+): string {
+  if (origin?.lat && origin?.lng && dest?.lat && dest?.lng) {
+    return `https://www.google.com/maps/dir/?api=1&origin=${origin.lat},${origin.lng}&destination=${dest.lat},${dest.lng}&travelmode=${mode}`;
+  }
+  const q = encodeURIComponent(`${dest?.name.en ?? "Chhatrapati Sambhajinagar"}, Maharashtra`);
+  return `https://www.google.com/maps/dir/?api=1&destination=${q}&travelmode=${mode}`;
+}
+
+function getOperatorHelpline(operator: Route["operator"]): { number: string; tel: string } {
+  if (operator === "Smart City Bus") return { number: "0240-2617101", tel: "02402617101" };
+  if (operator === "MSRTC") return { number: "1800-22-1250", tel: "1800221250" };
+  return { number: "139", tel: "139" };
+}
+
 function stopDistanceMeters(a?: Stop, b?: Stop): number {
   if (!a || !b || a.lat === null || a.lng === null || b.lat === null || b.lng === null) {
     return 1800;
@@ -209,6 +255,9 @@ export function findAndRankRoutes(input: FindRoutesInput): JourneyOption[] {
       input.profile
     );
 
+    const nextDep = computeNextDeparture(route.firstBus, route.lastBus, route.frequencyMin, now);
+    const helpline = getOperatorHelpline(route.operator);
+
     candidates.push({
       id: `direct-${route.id}`,
       label: "cheapest",
@@ -222,6 +271,12 @@ export function findAndRankRoutes(input: FindRoutesInput): JourneyOption[] {
       walkMeters,
       transfers: 0,
       waitMin,
+      nextBusInMin: nextDep.nextBusInMin,
+      nextBusText: nextDep.nextBusText,
+      boardingPoint: `${origin.name.en} (check platform/bay board)`,
+      helplineNumber: helpline.number,
+      helplineTel: helpline.tel,
+      googleMapsUrl: buildGoogleMapsDirUrl(origin, dest, "transit"),
       lastBus: route.lastBus,
       lastBusWarning: checkLastBusWarning(route.lastBus, now),
       comfortScore: penaltyToComfortScore(penalty),
@@ -290,6 +345,9 @@ export function findAndRankRoutes(input: FindRoutesInput): JourneyOption[] {
         input.profile
       );
 
+      const nextDepX = computeNextDeparture(r1.firstBus, r1.lastBus, r1.frequencyMin, now);
+      const helpX = getOperatorHelpline(r1.operator);
+
       candidates.push({
         id: idKey,
         label: "cheapest",
@@ -303,6 +361,12 @@ export function findAndRankRoutes(input: FindRoutesInput): JourneyOption[] {
         walkMeters,
         transfers: 1,
         waitMin,
+        nextBusInMin: nextDepX.nextBusInMin,
+        nextBusText: nextDepX.nextBusText,
+        boardingPoint: `${origin.name.en} → change at ${hub.name.en}`,
+        helplineNumber: helpX.number,
+        helplineTel: helpX.tel,
+        googleMapsUrl: buildGoogleMapsDirUrl(origin, dest, "transit"),
         lastBus: r2.lastBus ?? r1.lastBus,
         lastBusWarning: checkLastBusWarning(r2.lastBus ?? r1.lastBus, now),
         comfortScore: penaltyToComfortScore(penalty),
@@ -418,6 +482,12 @@ export function findAndRankRoutes(input: FindRoutesInput): JourneyOption[] {
     walkMeters: autoWalk,
     transfers: 0,
     waitMin: 3,
+    nextBusInMin: 3,
+    nextBusText: "On demand (~2–5 min wait)",
+    boardingPoint: `Main stand near ${origin.name.en}`,
+    helplineNumber: "112",
+    helplineTel: "112",
+    googleMapsUrl: buildGoogleMapsDirUrl(origin, dest, "driving"),
     lastBus: null,
     lastBusWarning: false,
     comfortScore: penaltyToComfortScore(autoPenalty),

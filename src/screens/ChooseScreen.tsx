@@ -3,7 +3,7 @@ import { useState } from "preact/hooks";
 import { pickLoc, t } from "../i18n";
 import type { Destination, JourneyOption, Lang, ToolTraceEntry } from "../types/transit";
 import { ProvenanceChip } from "../components/Chrome";
-import { IconAlert, IconBookmark, IconMap } from "../components/Icons";
+import { IconAlert, IconBookmark, IconMap, IconPhone } from "../components/Icons";
 
 const SimpleCorridorMap = lazy(() => import("../components/SimpleCorridorMap"));
 
@@ -138,6 +138,43 @@ export function ChooseScreen({
               <span class="badge badge-unknown tabular">
                 {t(lang, "lastBus")}: {opt.lastBus ?? t(lang, "notKnown")}
               </span>
+            </div>
+
+            {/* Next bus ETA, boarding point & official helpline */}
+            <div style={{ background: "var(--surface-muted)", borderRadius: "12px", padding: "10px 12px", marginBottom: "10px", fontSize: "0.86rem", display: "flex", flexDirection: "column", gap: "4px" }}>
+              <div>
+                <strong>{lang === "mr" ? "पुढील बस / वेळ" : lang === "hi" ? "अगली बस / समय" : "Next departure"}:</strong>{" "}
+                <span class="tabular">{opt.nextBusText ?? t(lang, "notKnown")}</span>
+              </div>
+              {opt.boardingPoint && (
+                <div>
+                  <strong>{lang === "mr" ? "कुठून पकडावी" : lang === "hi" ? "कहाँ से पकड़ें" : "Board from"}:</strong>{" "}
+                  {opt.boardingPoint}
+                </div>
+              )}
+              <div class="wrap-row" style={{ marginTop: "4px" }}>
+                {opt.helplineTel && opt.helplineNumber && (
+                  <a
+                    href={`tel:${opt.helplineTel}`}
+                    class="badge badge-verified"
+                    style={{ textDecoration: "none", padding: "5px 10px" }}
+                  >
+                    <IconPhone size={14} />
+                    <span>{opt.helplineNumber}</span>
+                  </a>
+                )}
+                {opt.googleMapsUrl && (
+                  <a
+                    href={opt.googleMapsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="badge badge-reported"
+                    style={{ textDecoration: "none", padding: "5px 10px" }}
+                  >
+                    Google Maps (Traffic/Tolls) ↗
+                  </a>
+                )}
+              </div>
             </div>
 
             {opt.lastBusWarning && (

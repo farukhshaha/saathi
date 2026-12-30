@@ -111,6 +111,12 @@ export interface JourneyOption {
   walkMeters: number;
   transfers: number;
   waitMin: number | null;
+  nextBusInMin?: number | null;
+  nextBusText?: string;
+  boardingPoint?: string;
+  helplineNumber?: string;
+  helplineTel?: string;
+  googleMapsUrl?: string;
   lastBus: string | null;
   lastBusWarning: boolean;
   comfortScore: number; // 0..100 higher = easier

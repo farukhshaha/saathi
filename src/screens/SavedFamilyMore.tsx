@@ -1,5 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import { STOP_BY_ID } from "../data";
+import directoryRaw from "../data/directory.json";
 import { pickLoc, t } from "../i18n";
 import {
   createShareLink,
@@ -408,6 +409,97 @@ export function MoreScreen({
             </button>
           ))}
         </div>
+      </section>
+
+      <section class="card">
+        <p class="section-label" style={{ marginBottom: "8px" }}>
+          {prefs.lang === "mr"
+            ? "अधिकृत हेल्पलाइन नंबर"
+            : prefs.lang === "hi"
+              ? "आधिकारिक हेल्पलाइन नंबर"
+              : "Official Transit Helplines"}
+        </p>
+        <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+          {directoryRaw.helplines.map((h) => (
+            <div key={h.id} class="row-between" style={{ borderTop: "1px solid var(--border)", paddingTop: "8px", gap: "8px" }}>
+              <div style={{ fontSize: "0.86rem" }}>
+                <strong>{h.name}</strong>
+                <div class="muted" style={{ fontSize: "0.78rem" }}>{h.note}</div>
+              </div>
+              <a
+                href={`tel:${h.tel}`}
+                class="btn btn-accent"
+                style={{ minHeight: "42px", padding: "6px 12px", fontSize: "0.85rem", whiteSpace: "nowrap" }}
+              >
+                <IconPhone size={16} />
+                <span>{h.number}</span>
+              </a>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section class="card">
+        <p class="section-label" style={{ marginBottom: "8px" }}>
+          {prefs.lang === "mr"
+            ? "रेल्वे वेळापत्रक (AWB — संभाजीनगर)"
+            : prefs.lang === "hi"
+              ? "रेलवे समय-सारणी (AWB — संभाजीनगर)"
+              : "Major Trains (Station Code: AWB)"}
+        </p>
+        <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+          {directoryRaw.trains.map((tr) => (
+            <div key={tr.number} style={{ borderTop: "1px solid var(--border)", paddingTop: "8px", fontSize: "0.86rem" }}>
+              <div class="row-between">
+                <strong>{tr.number} · {tr.name}</strong>
+                <span class={`badge ${tr.provenance === "verified" ? "badge-verified" : "badge-estimated"} tabular`}>
+                  {tr.arrival}–{tr.departure}
+                </span>
+              </div>
+              <div class="muted" style={{ fontSize: "0.78rem" }}>
+                {tr.from} → {tr.to} ({tr.halt})
+              </div>
+            </div>
+          ))}
+        </div>
+        <a
+          href="https://enquiry.indianrail.gov.in/"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn btn-block"
+          style={{ marginTop: "10px" }}
+        >
+          Live Train Status (NTES) ↗
+        </a>
+      </section>
+
+      <section class="card">
+        <p class="section-label" style={{ marginBottom: "8px" }}>
+          {prefs.lang === "mr"
+            ? "महामार्ग, टोल व खाजगी बस"
+            : prefs.lang === "hi"
+              ? "हाईवे, टोल व प्राइवेट बस"
+              : "Highways, Tolls & Private Buses"}
+        </p>
+        {directoryRaw.highwaysAndTolls.map((hw) => (
+          <div key={hw.name} style={{ borderTop: "1px solid var(--border)", paddingTop: "8px", marginTop: "6px", fontSize: "0.86rem" }}>
+            <strong>{hw.name}</strong>
+            <div class="muted" style={{ fontSize: "0.8rem" }}>{hw.nodes}</div>
+            <div style={{ fontSize: "0.8rem", margin: "4px 0 8px" }}>{hw.tollInfo}</div>
+            <a href={hw.mapsUrl} target="_blank" rel="noopener noreferrer" class="badge badge-reported" style={{ textDecoration: "none", padding: "5px 10px" }}>
+              Open in Google Maps ↗
+            </a>
+          </div>
+        ))}
+        <a
+          href="https://chalo.com/"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn btn-primary btn-block"
+          style={{ marginTop: "10px" }}
+        >
+          Live City Bus GPS (Chalo App) ↗
+        </a>
       </section>
 
       <section class="card">

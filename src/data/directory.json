@@ -1,0 +1,149 @@
+{
+  "helplines": [
+    {
+      "id": "hl-smartcity",
+      "name": "ASCDCL Smart City Bus Helpline",
+      "number": "0240-2617101",
+      "tel": "02402617101",
+      "note": "Official city bus office support (aurangabadsmartcity.in)",
+      "provenance": "verified",
+      "updatedAt": "2026-12-30"
+    },
+    {
+      "id": "hl-msrtc-cbs",
+      "name": "MSRTC Central Bus Stand (CBS) Enquiry",
+      "number": "0240-2240184",
+      "tel": "02402240184",
+      "note": "Station master / CBS enquiry (alt: 0240-2242148, 0240-2240149)",
+      "provenance": "verified",
+      "updatedAt": "2026-12-30"
+    },
+    {
+      "id": "hl-msrtc-cidco",
+      "name": "MSRTC CIDCO Bus Station Enquiry",
+      "number": "0240-2240149",
+      "tel": "02402240149",
+      "note": "CIDCO N-1 bus stand enquiry desk",
+      "provenance": "verified",
+      "updatedAt": "2026-12-30"
+    },
+    {
+      "id": "hl-msrtc-tollfree",
+      "name": "MSRTC 24×7 Toll-Free Helpline",
+      "number": "1800-22-1250",
+      "tel": "1800221250",
+      "note": "Statewide MSRTC bus info & complaints",
+      "provenance": "verified",
+      "updatedAt": "2026-12-30"
+    },
+    {
+      "id": "hl-rail",
+      "name": "Indian Railways Enquiry",
+      "number": "139",
+      "tel": "139",
+      "note": "National live train timing, PNR & platform enquiry",
+      "provenance": "verified",
+      "updatedAt": "2026-12-30"
+    },
+    {
+      "id": "hl-sos",
+      "name": "Emergency (Police / Ambulance / Fire)",
+      "number": "112",
+      "tel": "112",
+      "note": "24×7 national emergency helpline",
+      "provenance": "verified",
+      "updatedAt": "2026-12-30"
+    },
+    {
+      "id": "hl-elder",
+      "name": "Senior Citizen Helpline (Elder Line)",
+      "number": "14567",
+      "tel": "14567",
+      "note": "National support line for senior citizens",
+      "provenance": "verified",
+      "updatedAt": "2026-12-30"
+    }
+  ],
+  "trains": [
+    {
+      "number": "17617",
+      "name": "Tapovan Express",
+      "from": "Mumbai CSMT",
+      "to": "Hazur Sahib Nanded",
+      "arrival": "13:05",
+      "departure": "13:10",
+      "halt": "5 min",
+      "provenance": "verified",
+      "note": "Verify live running status on NTES / 139"
+    },
+    {
+      "number": "17618",
+      "name": "Tapovan Express",
+      "from": "Hazur Sahib Nanded",
+      "to": "Mumbai CSMT",
+      "arrival": "14:30",
+      "departure": "14:35",
+      "halt": "5 min",
+      "provenance": "verified",
+      "note": "Verify live running status on NTES / 139"
+    },
+    {
+      "number": "12071",
+      "name": "Jan Shatabdi Express",
+      "from": "Mumbai CSMT",
+      "to": "Hingoli Deccan",
+      "arrival": "20:10",
+      "departure": "20:15",
+      "halt": "5 min",
+      "provenance": "verified",
+      "note": "Verify live running status on NTES / 139"
+    },
+    {
+      "number": "12072",
+      "name": "Jan Shatabdi Express",
+      "from": "Hingoli Deccan",
+      "to": "Mumbai CSMT",
+      "arrival": "06:00",
+      "departure": "06:15",
+      "halt": "est. window",
+      "provenance": "estimated",
+      "note": "Confirm exact seasonal arrival on NTES / 139"
+    },
+    {
+      "number": "17057",
+      "name": "Devagiri Express",
+      "from": "Mumbai CSMT",
+      "to": "Lingampalli (Hyderabad)",
+      "arrival": "03:35",
+      "departure": "03:40",
+      "halt": "5 min",
+      "provenance": "estimated",
+      "note": "Confirm exact arrival on NTES / 139"
+    },
+    {
+      "number": "17058",
+      "name": "Devagiri Express",
+      "from": "Lingampalli (Hyderabad)",
+      "to": "Mumbai CSMT",
+      "arrival": "22:15",
+      "departure": "22:25",
+      "halt": "10 min",
+      "provenance": "verified",
+      "note": "Verify live running status on NTES / 139"
+    }
+  ],
+  "highwaysAndTolls": [
+    {
+      "name": "Samruddhi Mahamarg (Mumbai–Nagpur Expressway)",
+      "nodes": "Sawangi · Shendra (MIDC/DMIC) · Maliwada interchanges",
+      "tollInfo": "Distance-based FASTag toll (varies by entry/exit & vehicle — check Google Maps / NHAI Rajmargyatra for exact live ₹ toll)",
+      "mapsUrl": "https://www.google.com/maps/search/Samruddhi+Mahamarg+toll+plaza+Chhatrapati+Sambhajinagar"
+    },
+    {
+      "name": "Private Intercity Buses & Boarding Hubs",
+      "nodes": "Central Bus Stand (CBS) · Baba Petrol Pump · CIDCO Bus Stand",
+      "tollInfo": "No single open live feed for private operators — check pickup bay & phone on your booking SMS or Chalo/redBus/Google Maps",
+      "mapsUrl": "https://www.google.com/maps/search/bus+stand+Chhatrapati+Sambhajinagar"
+    }
+  ]
+}
