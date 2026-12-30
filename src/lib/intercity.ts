@@ -103,10 +103,24 @@ export const INTERCITY_TARGETS: IntercityTarget[] = [
 ];
 
 export function matchIntercityTarget(query: string): IntercityTarget | null {
-  const q = query.trim().toLowerCase();
+  const q = query
+    .trim()
+    .toLowerCase()
+    .replace(/[.,!?;:'"()[\]{}]/g, " ")
+    .replace(/\s+/g, " ");
   if (!q) return null;
+  // "Delhi Gate" is a local landmark inside Chhatrapati Sambhajinagar, NOT New Delhi city!
+  if (q.includes("delhi gate") || q.includes("दिल्ली गेट")) return null;
   for (const c of INTERCITY_TARGETS) {
-    if (c.keywords.some((kw) => q.includes(kw.toLowerCase()))) return c;
+    const matched = c.keywords.some((kw) => {
+      const k = kw.toLowerCase();
+      if (/^[\x00-\x7F]+$/.test(k)) {
+        const esc = k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        return new RegExp(`(?:^|\\s)${esc}(?:\\s|$)`).test(q);
+      }
+      return q.includes(k);
+    });
+    if (matched) return c;
   }
   return null;
 }

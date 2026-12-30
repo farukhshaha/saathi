@@ -4,7 +4,7 @@
     "name": { "mr": "घाटी रुग्णालय (GMCH)", "hi": "घाटी अस्पताल (GMCH)", "en": "Ghati Hospital (GMCH)" },
     "nearestStopId": "stop-ghati",
     "shortcut": "hospital",
-    "keywords": ["ghati", "hospital", "gmch", "government hospital", "रुग्णालय", "घाटी", "अस्पताल", "दवाखाना"],
+    "keywords": ["ghati", "gmch", "government hospital", "govt hospital", "civil hospital", "ghati hospital", "घाटी", "सरकारी रुग्णालय", "सरकारी अस्पताल"],
     "provenance": "verified",
     "source": "Public landmark mapping",
     "updatedAt": "2026-12-30"
@@ -14,7 +14,7 @@
     "name": { "mr": "सिडको बस स्थानक (घर)", "hi": "सिडको बस स्टैंड (घर)", "en": "CIDCO Bus Stand (Home)" },
     "nearestStopId": "stop-cidco",
     "shortcut": "home",
-    "keywords": ["home", "cidco", "ghar", "घर", "सिडको"],
+    "keywords": ["cidco", "cidco bus stand", "सिडको", "सिडको बस स्थानक"],
     "provenance": "estimated",
     "source": "Demo Home shortcut — edit in More",
     "updatedAt": "2026-12-30"
@@ -24,7 +24,7 @@
     "name": { "mr": "क्रांती चौक (कुटुंब)", "hi": "क्रांति चौक (परिवार)", "en": "Kranti Chowk (Family)" },
     "nearestStopId": "stop-kranti",
     "shortcut": "family",
-    "keywords": ["family", "kranti", "कुटुंब", "परिवार", "क्रांती", "क्रांति"],
+    "keywords": ["kranti", "kranti chowk", "क्रांती", "क्रांति", "क्रांती चौक", "क्रांति चौक"],
     "provenance": "estimated",
     "source": "Demo Family shortcut — edit in More",
     "updatedAt": "2026-12-30"
@@ -33,7 +33,7 @@
     "id": "dest-railway",
     "name": { "mr": "रेल्वे स्थानक", "hi": "रेलवे स्टेशन", "en": "Railway Station" },
     "nearestStopId": "stop-railway",
-    "keywords": ["railway", "train", "station", "रेल्वे", "स्टेशन"],
+    "keywords": ["railway", "railway station", "rail station", "train station", "train", "awb", "रेल्वे", "रेलवे", "रेल्वे स्थानक", "रेल्वे स्टेशन", "रेलवे स्टेशन", "ट्रेन"],
     "provenance": "verified",
     "source": "Public landmark mapping",
     "updatedAt": "2026-12-30"
@@ -42,7 +42,7 @@
     "id": "dest-cbs",
     "name": { "mr": "मध्यवर्ती बस स्थानक (CBS)", "hi": "केंद्रीय बस स्टैंड (CBS)", "en": "Central Bus Stand (CBS)" },
     "nearestStopId": "stop-cbs",
-    "keywords": ["cbs", "bus stand", "central bus", "बस स्थानक", "सीबीएस"],
+    "keywords": ["cbs", "central bus", "central bus stand", "cbs bus stand", "सीबीएस", "मध्यवर्ती बस स्थानक", "केंद्रीय बस स्टैंड"],
     "provenance": "verified",
     "source": "Public landmark mapping",
     "updatedAt": "2026-12-30"
@@ -51,7 +51,7 @@
     "id": "dest-prozone",
     "name": { "mr": "प्रोझोन मॉल", "hi": "प्रोज़ोन मॉल", "en": "Prozone Mall" },
     "nearestStopId": "stop-prozone",
-    "keywords": ["prozone", "mall", "प्रोझोन", "मॉल"],
+    "keywords": ["prozone", "prozone mall", "प्रोझोन", "प्रोज़ोन"],
     "provenance": "verified",
     "source": "Public landmark mapping",
     "updatedAt": "2026-12-30"
@@ -60,7 +60,7 @@
     "id": "dest-mgm",
     "name": { "mr": "एमजीएम रुग्णालय", "hi": "एमजीएम अस्पताल", "en": "MGM Hospital / University" },
     "nearestStopId": "stop-mgm",
-    "keywords": ["mgm", "college", "university", "एमजीएम"],
+    "keywords": ["mgm", "mgm hospital", "mgm university", "mgm college", "एमजीएम"],
     "provenance": "verified",
     "source": "Public landmark mapping",
     "updatedAt": "2026-12-30"
@@ -69,7 +69,7 @@
     "id": "dest-maqbara",
     "name": { "mr": "बीबी का मकबरा", "hi": "बीबी का मकबरा", "en": "Bibi Ka Maqbara" },
     "nearestStopId": "stop-maqbara",
-    "keywords": ["maqbara", "bibi", "taj", "मकबरा"],
+    "keywords": ["maqbara", "bibi ka maqbara", "bibi", "mini taj", "मकबरा", "बीबी का मकबरा"],
     "provenance": "verified",
     "source": "Public landmark mapping",
     "updatedAt": "2026-12-30"
@@ -78,7 +78,7 @@
     "id": "dest-shahgunj",
     "name": { "mr": "शाहगंज बाजार", "hi": "शाहगंज बाज़ार", "en": "Shahgunj Market" },
     "nearestStopId": "stop-shahgunj",
-    "keywords": ["shahgunj", "market", "शाहगंज", "बाजार"],
+    "keywords": ["shahgunj", "shahgunj market", "शाहगंज", "शाहगंज बाजार"],
     "provenance": "verified",
     "source": "Public landmark mapping",
     "updatedAt": "2026-12-30"
@@ -87,7 +87,7 @@
     "id": "dest-paithan",
     "name": { "mr": "पैठण गेट", "hi": "पैठण गेट", "en": "Paithan Gate" },
     "nearestStopId": "stop-paithan",
-    "keywords": ["paithan", "gate", "पैठण"],
+    "keywords": ["paithan gate", "paithan", "पैठण गेट", "पैठण"],
     "provenance": "estimated",
     "source": "Approximate historic gate coordinates",
     "updatedAt": "2026-12-30"

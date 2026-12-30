@@ -441,7 +441,9 @@ export function App() {
               nearestStopId: res.options?.[0]?.destinationStopId ?? "stop-cbs",
               keywords: [],
               provenance: "estimated",
-              source: "Intercity hub guidance",
+              source: res.destinationId.startsWith("city-")
+                ? "Intercity hub guidance"
+                : "OpenStreetMap place search",
               updatedAt: "2026-12-30",
             } satisfies Destination)
           : null) ||
